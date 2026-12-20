@@ -6,7 +6,7 @@ systems and low-latency event processing.
 
 ## Status
 
-Early development.
+Early development. See the [proposed V1 architecture](docs/architecture.md).
 
 ## Roadmap
 

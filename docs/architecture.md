@@ -1,0 +1,52 @@
+# V1 architecture
+
+V1 is a proposed single-node broker in C++23 with one partition per topic.
+The first milestone is to publish, fetch and replay one record using
+`librdkafka`. That lets us use the same client to benchmark V1 and Kafka.
+
+```text
+Producer ──┐
+           ├── Kafka over TCP ── Network thread ── Queues ── Broker worker
+Consumer ──┘                                                      │
+                                                              Local disk
+```
+
+## Why one worker?
+
+The network thread handles non-blocking socket I/O. It exchanges requests
+and responses with the worker through bounded queues. The worker owns the
+partition logs and producer state.
+
+One worker can check for retries, assign offsets and append batches without
+locking each partition. The trade-off is that a slow disk read on one topic
+can delay writes to another.
+
+## Following a record
+
+Suppose the broker appends a price update at offset `42`, but the producer
+never receives the acknowledgement. If it retries with the same sequence
+number in the same session, the broker returns `42` without appending a
+second copy.
+
+A consumer fetches the update, processes it and commits `43` as the next
+offset to read. The broker stores that position separately for each group,
+topic and partition. Another group can still replay `42` while the record
+is retained.
+
+## Storage and recovery
+
+Each partition stores Kafka record batches in append-only log segments.
+A sparse index maps offsets to file positions. Retention removes old
+segments without renumbering the remaining records.
+
+The broker acknowledges a batch once the OS accepts the full write.
+On restart, it discards an incomplete final batch and restores producer
+state and committed offsets. This covers broker process crashes. A power
+loss can still erase acknowledged writes.
+
+## Kafka compatibility
+
+V1 targets the Kafka APIs needed for topic discovery and creation,
+idempotent publishing, fetching and offset commits. Consumers select
+partitions explicitly. Automatic group rebalancing and transactions are
+out of scope.
