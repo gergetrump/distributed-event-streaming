@@ -1,14 +1,16 @@
 # Distributed Event Streaming Platform
 
-A project to build a Kafka-inspired event streaming broker from scratch in C++23
-and compare it with Kafka and Redpanda using recorded financial market data.
+A Kafka-inspired event streaming platform built from scratch
+in modern C++, exploring persistent storage, distributed
+systems and low-latency event processing.
 
-**Status:** Planning. The first milestone is to send one message from a producer
-through the broker to a consumer over TCP.
+## Status
+
+Early development.
 
 ## Roadmap
 
-- [ ] **V1** — Single-node broker with persistent storage, offset-based replay and crash recovery
-- [ ] **V1.1** — Reproducible throughput and latency benchmarks using the same market data across all three brokers
-- [ ] **V2** — Multiple brokers, partitioning, replication and automatic failover
-- [ ] **V3** — Order book reconstruction, gap detection and historical market replay
+- [ ] V1 — Single-node streaming broker
+- [ ] V1.1 — Performance benchmarking
+- [ ] V2 — Distributed streaming and fault tolerance
+- [ ] V3 — Financial market data processing
