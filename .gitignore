@@ -1,0 +1,16 @@
+# C++ and CMake
+/build*/
+/cmake-build-*/
+/CMakeUserPresets.json
+*.o
+*.a
+*.so
+
+# Local configuration and runtime data
+.env
+.env.*
+!.env.example
+/data/
+/captures/
+/benchmarks/raw-results/
+perf.data*
