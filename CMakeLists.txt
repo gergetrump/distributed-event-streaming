@@ -25,12 +25,32 @@ target_compile_options(broker PRIVATE
 
 include(CTest)
 if(BUILD_TESTING)
-    add_test(NAME broker_smoke COMMAND broker --port 0 --smoke-test)
-    set_tests_properties(broker_smoke PROPERTIES TIMEOUT 5)
-
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    add_test(NAME broker_network
-        COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/network.py $<TARGET_FILE:broker>
+    set(BUILD_GMOCK OFF)
+    set(INSTALL_GTEST OFF)
+    FetchContent_Declare(googletest
+        URL https://codeload.github.com/google/googletest/tar.gz/refs/tags/v1.17.0
+        URL_HASH SHA256=65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c
     )
-    set_tests_properties(broker_network PROPERTIES TIMEOUT 20)
+    FetchContent_MakeAvailable(googletest)
+
+    add_executable(broker_tests tests/unit/network/frame_test.cpp)
+    target_compile_features(broker_tests PRIVATE cxx_std_23)
+    target_include_directories(broker_tests PRIVATE src)
+    target_link_libraries(broker_tests PRIVATE GTest::gtest_main)
+
+    include(GoogleTest)
+    gtest_discover_tests(broker_tests PROPERTIES LABELS unit)
+
+    add_test(NAME broker_smoke COMMAND broker --port 0 --smoke-test)
+    set_tests_properties(broker_smoke PROPERTIES LABELS integration TIMEOUT 5)
+
+    find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME broker_integration
+        COMMAND Python3::Interpreter -m pytest -q ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration
+    )
+    set_tests_properties(broker_integration PROPERTIES
+        LABELS integration
+        ENVIRONMENT "BROKER_EXECUTABLE=$<TARGET_FILE:broker>"
+        TIMEOUT 20
+    )
 endif()

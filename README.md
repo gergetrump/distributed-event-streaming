@@ -13,13 +13,21 @@ frames. Kafka API handling and storage are still planned. See the
 ## Build and test
 
 Requires Linux, CMake 3.25 or newer and a C++23 compiler. CMake downloads
-standalone Asio 1.40.0 on the first build. The tests use Python 3.
+standalone Asio and GoogleTest during configuration. The integration tests
+use pytest with Python 3.10 or newer. If your Python installation lacks
+`ensurepip`, use `uv venv --seed .venv` for the first step.
 
 ```sh
-cmake -S . -B build
+python3 -m venv .venv
+.venv/bin/python -m pip install -r tests/integration/requirements.txt
+cmake -S . -B build -DBUILD_TESTING=ON -DPython3_EXECUTABLE="$PWD/.venv/bin/python"
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
+
+Add `-L unit` or `-L integration` to the CTest command to run one suite.
+To build only the broker, skip the Python setup and configure with
+`cmake -S . -B build -DBUILD_TESTING=OFF`.
 
 ## Try it locally
 

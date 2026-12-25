@@ -1,16 +1,22 @@
 """Loopback tests for the broker transport, before Kafka request handling."""
 
+import os
 import socket
 import struct
 import subprocess
-import sys
 from contextlib import ExitStack, contextmanager
+from pathlib import Path
+
+import pytest
+
+
+BROKER = os.environ.get("BROKER_EXECUTABLE", Path(__file__).resolve().parents[2] / "build/broker")
 
 
 @contextmanager
 def broker(*options):
     with subprocess.Popen(
-        [sys.argv[1], "--port", "0", *options], stdout=subprocess.PIPE, text=True
+        [BROKER, "--port", "0", *options], stdout=subprocess.PIPE, text=True
     ) as process:
         try:
             address = process.stdout.readline().strip()
@@ -53,12 +59,15 @@ def test_framing():
         assert a.recv(1) == b""
 
 
-def test_limits():
+@pytest.mark.parametrize("size", [-1, 0, 33])
+def test_invalid_frame_size(size):
+    with broker("--max-frame-bytes", "32") as connect, connect() as client:
+        client.sendall(struct.pack(">i", size))
+        assert client.recv(1) == b""
+
+
+def test_truncated_frame_does_not_break_next_connection():
     with broker("--max-frame-bytes", "32") as connect:
-        for invalid in (-1, 0, 33):
-            with connect() as client:
-                client.sendall(struct.pack(">i", invalid))
-                assert client.recv(1) == b""
         with connect() as client:
             client.sendall(frame(b"truncated")[:-1])
             client.shutdown(socket.SHUT_WR)
@@ -84,7 +93,7 @@ def test_slow_reader():
                 expect_echo(client, stream)
 
 
-def test_connections():
+def test_connection_limit():
     with broker("--max-connections", "1") as connect, connect() as first:
         data = frame(b"ready")
         first.sendall(data)
@@ -94,6 +103,8 @@ def test_connections():
         first.sendall(data)
         expect_echo(first, data)
 
+
+def test_incomplete_frame_times_out():
     with broker("--timeout-ms", "200") as connect, connect() as client:
         client.sendall(frame(b"unfinished")[:-1])
         assert client.recv(1) == b""
@@ -115,11 +126,3 @@ def test_raw_echo():
         data = b"Hello Broker\n" * 1000
         client.sendall(data)
         expect_echo(client, data)
-
-
-test_framing()
-test_limits()
-test_slow_reader()
-test_connections()
-test_shutdown()
-test_raw_echo()

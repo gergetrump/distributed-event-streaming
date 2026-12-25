@@ -1,4 +1,5 @@
 #include "tcp_server.hpp"
+#include "frame.hpp"
 
 #include <arpa/inet.h>
 #include <asio/as_tuple.hpp>
@@ -101,7 +102,7 @@ asio::awaitable<TcpServer::Bytes> TcpServer::readRequest(Socket &socket) {
     co_await asio::async_read(socket, asio::buffer(&header, sizeof(header)),
                               asio::cancel_after(config_.timeout));
     const auto size = ntohl(header);
-    if (size == 0 || size > INT32_MAX || size > config_.max_frame_bytes) {
+    if (!network::validFrameSize(size, config_.max_frame_bytes)) {
         co_return Bytes{};
     }
 
