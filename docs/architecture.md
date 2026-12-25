@@ -13,9 +13,17 @@ Consumer ──┘                                                      │
 
 ## Why one worker?
 
-The network thread handles non-blocking socket I/O. It exchanges requests
-and responses with the worker through bounded queues. The worker owns the
-partition logs and producer state.
+The network thread runs one Asio event loop with a coroutine per connection.
+Each coroutine reads a four-byte length, checks it before allocating memory,
+then reads the payload. It waits for the worker and writes the full reply
+before reading another request. This keeps replies in order.
+
+When all worker slots are busy, a connection can hold one complete request
+while it waits. A slow reader holds its reply but frees the worker slot.
+The connection and frame limits bound how much data can accumulate.
+
+The worker currently echoes each request. It will own the partition logs
+and producer state once storage is implemented.
 
 One worker can check for retries, assign offsets and append batches without
 locking each partition. The trade-off is that a slow disk read on one topic
