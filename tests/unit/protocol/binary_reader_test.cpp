@@ -3,7 +3,9 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 TEST(BinaryReader, ReadsInt16InBigEndianOrder) {
@@ -93,4 +95,41 @@ TEST(BinaryReader, CanReadInt16AfterInt32FailsWithTwoBytesLeft) {
     EXPECT_THROW(reader.readInt32(), std::out_of_range);
     EXPECT_EQ(reader.remaining(), 2);
     EXPECT_EQ(reader.readInt16(), 258);
+}
+
+TEST(BinaryReader, DistinguishesNullAndEmptyStrings) {
+    const std::uint8_t data[]{0xff, 0xff, 0x00, 0x00};
+    protocol::BinaryReader reader(data);
+
+    EXPECT_EQ(reader.readNullableString(), std::nullopt);
+    EXPECT_EQ(reader.readNullableString(), std::string_view{});
+    EXPECT_EQ(reader.remaining(), 0);
+}
+
+TEST(BinaryReader, ReadsNullableStringByUtf8ByteLength) {
+    const std::uint8_t data[]{0x00, 0x05, 'c', 'a', 'f', 0xc3, 0xa9, 0x00, 0x2a};
+    protocol::BinaryReader reader(data);
+
+    EXPECT_EQ(reader.readNullableString(), "café");
+    EXPECT_EQ(reader.readInt16(), 42);
+}
+
+TEST(BinaryReader, RejectsIncompleteNullableStringsWithoutAdvancing) {
+    const std::uint8_t prefix[]{0x00};
+    protocol::BinaryReader shortPrefix(prefix);
+    EXPECT_THROW(shortPrefix.readNullableString(), std::out_of_range);
+    EXPECT_EQ(shortPrefix.remaining(), 1);
+
+    const std::uint8_t data[]{0x00, 0x03, 'A', 'B'};
+    protocol::BinaryReader shortPayload(data);
+    EXPECT_THROW(shortPayload.readNullableString(), std::out_of_range);
+    EXPECT_EQ(shortPayload.remaining(), 4);
+}
+
+TEST(BinaryReader, RejectsInvalidNullableStringLengthWithoutAdvancing) {
+    const std::uint8_t data[]{0xff, 0xfe};
+    protocol::BinaryReader reader(data);
+
+    EXPECT_THROW(reader.readNullableString(), std::invalid_argument);
+    EXPECT_EQ(reader.remaining(), 2);
 }

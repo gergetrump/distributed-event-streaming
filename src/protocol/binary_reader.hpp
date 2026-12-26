@@ -2,8 +2,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <stdexcept>
+#include <string_view>
 
 namespace protocol {
 
@@ -15,6 +17,26 @@ class BinaryReader {
 
     std::int16_t readInt16() { return readInteger<std::int16_t>(); }
     std::int32_t readInt32() { return readInteger<std::int32_t>(); }
+
+    std::optional<std::string_view> readNullableString() {
+        auto cursor = *this;
+        const auto length = cursor.readInt16();
+        if (length == -1) {
+            bytes_ = cursor.bytes_;
+            return std::nullopt;
+        }
+        if (length < -1) {
+            throw std::invalid_argument("Invalid nullable string length");
+        }
+
+        const auto size = static_cast<std::size_t>(length);
+        if (size > cursor.remaining()) {
+            throw std::out_of_range("Incomplete nullable string");
+        }
+        const auto *data = reinterpret_cast<const char *>(cursor.bytes_.data());
+        bytes_ = cursor.bytes_.subspan(size);
+        return std::string_view(data, size);
+    }
 
   private:
     template <typename T> T readInteger() {

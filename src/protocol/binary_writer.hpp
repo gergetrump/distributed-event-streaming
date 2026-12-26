@@ -2,7 +2,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <stdexcept>
+#include <string_view>
 #include <vector>
 
 namespace protocol {
@@ -14,6 +17,19 @@ class BinaryWriter {
 
     void writeInt16(std::int16_t value) { writeInteger(value); }
     void writeInt32(std::int32_t value) { writeInteger(value); }
+
+    void writeNullableString(std::optional<std::string_view> value) {
+        if (!value) {
+            writeInt16(-1);
+            return;
+        }
+        if (value->size() > INT16_MAX) {
+            throw std::length_error("Nullable string exceeds 32767 bytes");
+        }
+
+        writeInt16(static_cast<std::int16_t>(value->size()));
+        bytes_.insert(bytes_.end(), value->begin(), value->end());
+    }
 
   private:
     template <typename T> void writeInteger(T value) {
