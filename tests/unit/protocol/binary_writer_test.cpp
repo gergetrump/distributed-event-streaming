@@ -145,3 +145,12 @@ TEST(BinaryWriter, RoundTripsUnsignedVarintsAtByteBoundaries) {
     }
     EXPECT_EQ(reader.remaining(), 0);
 }
+
+TEST(BinaryWriter, AppendsEmptyTaggedFieldsAsZeroCount) {
+    protocol::BinaryWriter writer;
+    writer.writeInt16(42);
+    writer.writeEmptyTaggedFields();
+
+    const std::uint8_t expected[]{0x00, 0x2a, 0x00};
+    EXPECT_TRUE(std::ranges::equal(writer.data(), expected));
+}

@@ -2,8 +2,10 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -175,4 +177,73 @@ TEST(BinaryReader, RejectsOverflowingUnsignedVarintsWithoutAdvancing) {
     protocol::BinaryReader tooLong(continuation);
     EXPECT_THROW(tooLong.readUnsignedVarint(), std::invalid_argument);
     EXPECT_EQ(tooLong.remaining(), 6);
+}
+
+TEST(BinaryReader, SkipsEmptyTaggedFields) {
+    const std::uint8_t data[]{0x00, 0x00, 0x2a};
+    protocol::BinaryReader reader(data);
+
+    reader.skipTaggedFields();
+
+    EXPECT_EQ(reader.readInt16(), 42);
+    EXPECT_EQ(reader.remaining(), 0);
+}
+
+TEST(BinaryReader, SkipsTaggedFieldAndLeavesNextValueUnread) {
+    const std::uint8_t data[]{0x01, 0x03, 0x02, 0xaa, 0xbb, 0x00, 0x2a};
+    protocol::BinaryReader reader(data);
+
+    reader.skipTaggedFields();
+
+    EXPECT_EQ(reader.readInt16(), 42);
+    EXPECT_EQ(reader.remaining(), 0);
+}
+
+TEST(BinaryReader, RejectsTruncatedTaggedFieldsWithoutAdvancing) {
+    const std::uint8_t data[]{0x02, 0x00, 0x00, 0x80, 0x01, 0x02, 0xaa, 0xbb};
+    for (std::size_t length = 0; length < sizeof(data); ++length) {
+        SCOPED_TRACE(length);
+        protocol::BinaryReader reader(std::span{data}.first(length));
+
+        EXPECT_THROW(reader.skipTaggedFields(), std::out_of_range);
+        EXPECT_EQ(reader.remaining(), length);
+    }
+}
+
+TEST(BinaryReader, RejectsDuplicateAndDescendingTaggedFieldIdsWithoutAdvancing) {
+    for (std::uint8_t secondId : {1, 2}) {
+        const std::uint8_t data[]{0x02, 0x02, 0x00, secondId, 0x00};
+        protocol::BinaryReader reader(data);
+
+        EXPECT_THROW(reader.skipTaggedFields(), std::invalid_argument);
+        EXPECT_EQ(reader.remaining(), sizeof(data));
+    }
+}
+
+TEST(BinaryReader, RejectsTaggedFieldIdsAbove31BitsWithoutAdvancing) {
+    const std::uint8_t data[]{0x01, 0x80, 0x80, 0x80, 0x80, 0x08, 0x00};
+    protocol::BinaryReader reader(data);
+
+    EXPECT_THROW(reader.skipTaggedFields(), std::invalid_argument);
+    EXPECT_EQ(reader.remaining(), sizeof(data));
+}
+
+TEST(BinaryReader, SkipsMultipleTaggedFieldsWithMultiByteIdsAndLengths) {
+    std::vector<std::uint8_t> data{0x02, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x07, 0x80, 0x01};
+    data.insert(data.end(), 128, 0xaa);
+    data.push_back(0x2a);
+    protocol::BinaryReader reader(data);
+
+    reader.skipTaggedFields();
+
+    EXPECT_EQ(reader.readUnsignedVarint(), 42u);
+    EXPECT_EQ(reader.remaining(), 0);
+}
+
+TEST(BinaryReader, RejectsOverflowingTaggedFieldLengthWithoutAdvancing) {
+    const std::uint8_t data[]{0x01, 0x00, 0x80, 0x80, 0x80, 0x80, 0x10};
+    protocol::BinaryReader reader(data);
+
+    EXPECT_THROW(reader.skipTaggedFields(), std::invalid_argument);
+    EXPECT_EQ(reader.remaining(), sizeof(data));
 }

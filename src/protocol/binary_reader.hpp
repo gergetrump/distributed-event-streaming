@@ -55,6 +55,29 @@ class BinaryReader {
         return std::string_view(data, size);
     }
 
+    void skipTaggedFields() {
+        auto cursor = *this;
+        const auto count = cursor.readUnsignedVarint();
+        std::uint32_t previousTag = 0;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const auto tag = cursor.readUnsignedVarint();
+            if (tag > INT32_MAX) {
+                throw std::invalid_argument("Tag ID exceeds 31 bits");
+            }
+            if (i > 0 && tag <= previousTag) {
+                throw std::invalid_argument("Tag IDs must be strictly increasing");
+            }
+            previousTag = tag;
+
+            const auto size = cursor.readUnsignedVarint();
+            if (size > cursor.remaining()) {
+                throw std::out_of_range("Incomplete tagged field");
+            }
+            cursor.bytes_ = cursor.bytes_.subspan(size);
+        }
+        bytes_ = cursor.bytes_;
+    }
+
   private:
     template <typename T> T readInteger() {
         if (remaining() < sizeof(T)) {

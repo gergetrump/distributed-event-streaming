@@ -39,6 +39,8 @@ class BinaryWriter {
         bytes_.insert(bytes_.end(), value->begin(), value->end());
     }
 
+    void writeEmptyTaggedFields() { writeUnsignedVarint(0); }
+
   private:
     template <typename T> void writeInteger(T value) {
         const auto bits = static_cast<std::uint32_t>(value);
