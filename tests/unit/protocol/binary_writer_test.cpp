@@ -110,3 +110,38 @@ TEST(BinaryWriter, RoundTripsNullableStringsUpToTheSizeLimit) {
     EXPECT_EQ(reader.readNullableString(), longest);
     EXPECT_EQ(reader.remaining(), 0);
 }
+
+TEST(BinaryWriter, WritesSingleByteUnsignedVarints) {
+    protocol::BinaryWriter writer;
+    writer.writeUnsignedVarint(0);
+    writer.writeUnsignedVarint(1);
+    writer.writeUnsignedVarint(127);
+
+    const std::uint8_t expected[]{0x00, 0x01, 0x7f};
+    EXPECT_TRUE(std::ranges::equal(writer.data(), expected));
+}
+
+TEST(BinaryWriter, WritesMultiByteUnsignedVarints) {
+    protocol::BinaryWriter writer;
+    writer.writeUnsignedVarint(128);
+    writer.writeUnsignedVarint(300);
+    writer.writeUnsignedVarint(UINT32_MAX);
+
+    const std::uint8_t expected[]{0x80, 0x01, 0xac, 0x02, 0xff, 0xff, 0xff, 0xff, 0x0f};
+    EXPECT_TRUE(std::ranges::equal(writer.data(), expected));
+}
+
+TEST(BinaryWriter, RoundTripsUnsignedVarintsAtByteBoundaries) {
+    const std::uint32_t values[]{0,       127,     128,       16383,     16384,
+                                 2097151, 2097152, 268435455, 268435456, UINT32_MAX};
+    protocol::BinaryWriter writer;
+    for (auto value : values) {
+        writer.writeUnsignedVarint(value);
+    }
+
+    protocol::BinaryReader reader(writer.data());
+    for (auto value : values) {
+        EXPECT_EQ(reader.readUnsignedVarint(), value);
+    }
+    EXPECT_EQ(reader.remaining(), 0);
+}

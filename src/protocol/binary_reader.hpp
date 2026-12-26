@@ -18,6 +18,23 @@ class BinaryReader {
     std::int16_t readInt16() { return readInteger<std::int16_t>(); }
     std::int32_t readInt32() { return readInteger<std::int32_t>(); }
 
+    std::uint32_t readUnsignedVarint() {
+        auto cursor = *this;
+        std::uint32_t value = 0;
+        for (unsigned shift = 0;; shift += 7) {
+            const std::uint32_t byte = cursor.readInteger<std::uint8_t>();
+            if (shift == 28 && byte > 0x0f) {
+                throw std::invalid_argument("Unsigned varint exceeds 32 bits");
+            }
+
+            value |= (byte & 0x7f) << shift;
+            if ((byte & 0x80) == 0) {
+                bytes_ = cursor.bytes_;
+                return value;
+            }
+        }
+    }
+
     std::optional<std::string_view> readNullableString() {
         auto cursor = *this;
         const auto length = cursor.readInt16();

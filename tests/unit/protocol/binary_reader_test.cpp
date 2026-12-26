@@ -133,3 +133,46 @@ TEST(BinaryReader, RejectsInvalidNullableStringLengthWithoutAdvancing) {
     EXPECT_THROW(reader.readNullableString(), std::invalid_argument);
     EXPECT_EQ(reader.remaining(), 2);
 }
+
+TEST(BinaryReader, ReadsSingleByteUnsignedVarints) {
+    const std::uint8_t data[]{0x00, 0x01, 0x7f};
+    protocol::BinaryReader reader(data);
+
+    EXPECT_EQ(reader.readUnsignedVarint(), 0u);
+    EXPECT_EQ(reader.readUnsignedVarint(), 1u);
+    EXPECT_EQ(reader.readUnsignedVarint(), 127u);
+    EXPECT_EQ(reader.remaining(), 0);
+}
+
+TEST(BinaryReader, ReadsConsecutiveMultiByteUnsignedVarints) {
+    const std::uint8_t data[]{0x80, 0x01, 0xac, 0x02, 0xff, 0xff, 0xff, 0xff, 0x0f, 0x00, 0x2a};
+    protocol::BinaryReader reader(data);
+
+    EXPECT_EQ(reader.readUnsignedVarint(), 128u);
+    EXPECT_EQ(reader.readUnsignedVarint(), 300u);
+    EXPECT_EQ(reader.readUnsignedVarint(), UINT32_MAX);
+    EXPECT_EQ(reader.readInt16(), 42);
+}
+
+TEST(BinaryReader, RejectsIncompleteUnsignedVarintsWithoutAdvancing) {
+    protocol::BinaryReader empty({});
+    EXPECT_THROW(empty.readUnsignedVarint(), std::out_of_range);
+
+    const std::uint8_t data[]{0x01, 0x80, 0x80, 0x80, 0x80};
+    protocol::BinaryReader reader(data);
+    EXPECT_EQ(reader.readUnsignedVarint(), 1u);
+    EXPECT_THROW(reader.readUnsignedVarint(), std::out_of_range);
+    EXPECT_EQ(reader.remaining(), 4);
+}
+
+TEST(BinaryReader, RejectsOverflowingUnsignedVarintsWithoutAdvancing) {
+    const std::uint8_t overflow[]{0x80, 0x80, 0x80, 0x80, 0x10};
+    protocol::BinaryReader tooLarge(overflow);
+    EXPECT_THROW(tooLarge.readUnsignedVarint(), std::invalid_argument);
+    EXPECT_EQ(tooLarge.remaining(), 5);
+
+    const std::uint8_t continuation[]{0x80, 0x80, 0x80, 0x80, 0x80, 0x00};
+    protocol::BinaryReader tooLong(continuation);
+    EXPECT_THROW(tooLong.readUnsignedVarint(), std::invalid_argument);
+    EXPECT_EQ(tooLong.remaining(), 6);
+}

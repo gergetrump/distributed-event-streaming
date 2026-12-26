@@ -18,6 +18,14 @@ class BinaryWriter {
     void writeInt16(std::int16_t value) { writeInteger(value); }
     void writeInt32(std::int32_t value) { writeInteger(value); }
 
+    void writeUnsignedVarint(std::uint32_t value) {
+        while (value >= 0x80) {
+            bytes_.push_back(static_cast<std::uint8_t>((value & 0x7f) | 0x80));
+            value >>= 7;
+        }
+        bytes_.push_back(static_cast<std::uint8_t>(value));
+    }
+
     void writeNullableString(std::optional<std::string_view> value) {
         if (!value) {
             writeInt16(-1);
