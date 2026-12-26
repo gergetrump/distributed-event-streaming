@@ -36,6 +36,7 @@ if(BUILD_TESTING)
     add_executable(broker_tests
         tests/unit/network/frame_test.cpp
         tests/unit/protocol/binary_reader_test.cpp
+        tests/unit/protocol/binary_writer_test.cpp
     )
     target_compile_features(broker_tests PRIVATE cxx_std_23)
     target_include_directories(broker_tests PRIVATE src)
