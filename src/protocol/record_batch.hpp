@@ -2,8 +2,13 @@
 
 #include <cstdint>
 #include <span>
+#include <stdexcept>
 
 namespace protocol {
+
+struct UnsupportedCompression : std::invalid_argument {
+    using std::invalid_argument::invalid_argument;
+};
 
 struct RecordBatch {
     std::int64_t baseTimestamp;

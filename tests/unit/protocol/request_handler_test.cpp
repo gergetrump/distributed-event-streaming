@@ -23,58 +23,65 @@ TEST(ResponseHeader, AddsTagsOnlyForFlexibleApisOtherThanApiVersions) {
 }
 
 TEST(ApiVersions, AdvertisesOnlyImplementedVersionsInClassicResponses) {
+    protocol::BrokerMetadata broker{};
     Bytes request{0, 18, 0, 0, 0x12, 0x34, 0x56, 0x78, 0xff, 0xff};
-    Bytes expected{0x12, 0x34, 0x56, 0x78, 0, 0, 0, 0, 0, 2, 0, 3, 0, 7, 0, 7, 0, 18, 0, 0, 0, 4};
-    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
+    Bytes expected{0x12, 0x34, 0x56, 0x78, 0, 0, 0, 0, 0, 4, 0, 0, 0,  7, 0, 7, 0,
+                   1,    0,    4,    0,    4, 0, 3, 0, 7, 0, 7, 0, 18, 0, 0, 0, 4};
+    EXPECT_EQ(protocol::handleRequest(request, broker), expected);
 
     expected.insert(expected.end(), 4, 0);
     request[3] = 1;
-    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
+    EXPECT_EQ(protocol::handleRequest(request, broker), expected);
     request[3] = 2;
-    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
+    EXPECT_EQ(protocol::handleRequest(request, broker), expected);
 }
 
 TEST(ApiVersions, SkipsUnknownTagsAndEncodesFlexibleResponses) {
+    protocol::BrokerMetadata broker{};
     Bytes request{0,    18, 0,   3,   0xff, 0xff, 0xff, 0xff, 0,   0, 1, 2, 1,
                   0xaa, 4,  'a', '-', 'b',  4,    '1',  '.',  '0', 1, 5, 1, 0xbb};
-    const Bytes expected{0xff, 0xff, 0xff, 0xff, 0, 0, 3, 0, 3, 0, 7, 0, 7,
-                         0,    0,    18,   0,    0, 0, 4, 0, 0, 0, 0, 0, 0};
-    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
+    const Bytes expected{0xff, 0xff, 0xff, 0xff, 0, 0, 5, 0, 0, 0,  7, 0, 7, 0, 0, 1, 0, 4, 0, 4,
+                         0,    0,    3,    0,    7, 0, 7, 0, 0, 18, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0};
+    EXPECT_EQ(protocol::handleRequest(request, broker), expected);
     request[3] = 4;
-    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
+    EXPECT_EQ(protocol::handleRequest(request, broker), expected);
 }
 
 TEST(ApiVersions, RepliesInVersionZeroFormatForUnsupportedVersions) {
+    protocol::BrokerMetadata broker{};
     const Bytes request{0, 18, 0, 5, 0, 0, 0, 42, 0xff, 0xff, 0, 0xff};
     const Bytes expected{0, 0, 0, 42, 0, 35, 0, 0, 0, 1, 0, 18, 0, 0, 0, 4};
-    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
+    EXPECT_EQ(protocol::handleRequest(request, broker), expected);
 }
 
 TEST(ApiVersions, ReportsInvalidClientSoftwareIdentifiers) {
+    protocol::BrokerMetadata broker{};
     Bytes request{0, 18, 0, 3, 0, 0, 0, 1, 0, 0, 0, 2, 'a', 2, '1', 0};
     const Bytes expected{0, 0, 0, 1, 0, 42, 1, 0, 0, 0, 0, 0};
     request[12] = '-';
-    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
+    EXPECT_EQ(protocol::handleRequest(request, broker), expected);
     request[12] = 'a';
     request[14] = '_';
-    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
+    EXPECT_EQ(protocol::handleRequest(request, broker), expected);
 }
 
 TEST(ApiVersions, RejectsIncompleteBodiesAndTrailingData) {
+    protocol::BrokerMetadata broker{};
     Bytes request{0, 18, 0, 3, 0, 0, 0, 1, 0, 0, 0, 2, 'a', 2, '1', 0};
     for (std::size_t length = 11; length < request.size(); ++length) {
-        EXPECT_THROW(protocol::handleRequest(std::span{request}.first(length), {}),
+        EXPECT_THROW(protocol::handleRequest(std::span{request}.first(length), broker),
                      std::out_of_range);
     }
     request.push_back(0);
-    EXPECT_THROW(protocol::handleRequest(request, {}), std::invalid_argument);
+    EXPECT_THROW(protocol::handleRequest(request, broker), std::invalid_argument);
     request[3] = 0;
-    EXPECT_THROW(protocol::handleRequest(request, {}), std::invalid_argument);
+    EXPECT_THROW(protocol::handleRequest(request, broker), std::invalid_argument);
 }
 
 TEST(RequestHandler, RejectsUnimplementedApis) {
-    const Bytes produce{0, 0, 0, 0, 0, 0, 0, 1, 0, 0};
-    EXPECT_THROW(protocol::handleRequest(produce, {}), std::invalid_argument);
+    protocol::BrokerMetadata broker{};
+    const Bytes listOffsets{0, 2, 0, 0, 0, 0, 0, 1, 0, 0};
+    EXPECT_THROW(protocol::handleRequest(listOffsets, broker), std::invalid_argument);
 }
 
 TEST(Metadata, EachConfiguredTopicKeepsItsOwnPartitionLog) {
@@ -154,7 +161,7 @@ TEST(Metadata, ValidatesTopicNames) {
 }
 
 TEST(Metadata, RejectsInvalidRequests) {
-    const protocol::BrokerMetadata broker{9092, {}};
+    protocol::BrokerMetadata broker{9092, {}};
     const Bytes header{0, 3, 0, 7, 0, 0, 0, 1, 0, 0};
     const Bytes invalidBodies[]{{0xff, 0xff, 0xff, 0xfe, 0},
                                 {0, 0, 0, 1, 0xff, 0xff, 0},

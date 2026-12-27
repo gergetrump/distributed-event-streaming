@@ -12,8 +12,8 @@ namespace protocol {
 
 void encodeResponseHeader(BinaryWriter &writer, const RequestHeader &request);
 
-// The network layer handles the four-byte frame length in both directions.
+// The network layer handles framing. An empty result means no response (acks=0).
 std::vector<std::uint8_t> handleRequest(std::span<const std::uint8_t> payload,
-                                        const BrokerMetadata &broker);
+                                        BrokerMetadata &broker);
 
 } // namespace protocol

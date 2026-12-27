@@ -29,7 +29,9 @@ target_compile_options(storage PRIVATE -Wall -Wextra -Wpedantic)
 add_library(protocol STATIC
     src/protocol/binary_reader.cpp
     src/protocol/binary_writer.cpp
+    src/protocol/fetch.cpp
     src/protocol/metadata.cpp
+    src/protocol/produce.cpp
     src/protocol/record_batch.cpp
     src/protocol/request_header.cpp
     src/protocol/request_handler.cpp

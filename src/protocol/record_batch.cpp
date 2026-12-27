@@ -75,7 +75,11 @@ RecordBatch readHeader(BinaryReader &reader, std::span<const std::uint8_t> bytes
     if (crc32c::Crc32c(covered.data(), covered.size()) != expectedCrc) {
         throw std::invalid_argument("Record batch checksum mismatch");
     }
-    if (reader.readInt16() != 0) {
+    const auto attributes = reader.readInt16();
+    if ((attributes & 0x07) != 0) {
+        throw UnsupportedCompression("Compressed record batches are unsupported");
+    }
+    if (attributes != 0) {
         throw std::invalid_argument("Unsupported batch attributes");
     }
 

@@ -131,6 +131,9 @@ asio::awaitable<void> TcpServer::serve(Socket &socket) {
         if (failure) {
             std::rethrow_exception(failure);
         }
+        if (reply.empty()) {
+            continue;
+        }
 
         if (reply.size() > config_.max_frame_bytes) {
             throw std::length_error("response exceeds the frame limit");

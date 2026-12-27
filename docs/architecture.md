@@ -1,8 +1,8 @@
 # V1 architecture
 
 V1 is a proposed single-node broker in C++23 with one partition per topic.
-The first milestone is to publish, fetch and replay one record using
-`librdkafka`. That lets us use the same client to benchmark V1 and Kafka.
+Clients using `librdkafka` can publish, fetch and replay records in memory.
+The diagram shows the planned disk-backed broker.
 
 ```text
 Producer ──┐
@@ -22,9 +22,8 @@ When all worker slots are busy, a connection can hold one complete request
 while it waits. A slow reader holds its reply but frees the worker slot.
 The connection and frame limits bound how much data can accumulate.
 
-The worker answers `ApiVersions` and `Metadata` requests. It lists topics
-configured at startup and returns an error for unknown topics.
-Each configured topic has one in-memory log for partition 0.
+The worker answers `ApiVersions`, `Metadata`, `Produce` and `Fetch` requests.
+Each topic configured at startup has one in-memory log for partition 0.
 
 One worker can check for retries, assign offsets and append batches without
 locking each partition. The trade-off is that a slow disk read on one topic
@@ -32,15 +31,14 @@ can delay writes to another.
 
 ## Following a record
 
-Suppose the broker appends a price update at offset `42`, but the producer
-never receives the acknowledgement. If it retries with the same sequence
-number in the same session, the broker returns `42` without appending a
-second copy.
+The broker validates the batch, assigns its first offset and appends it to
+the log. With one broker, `acks=1` and `acks=all` both acknowledge the
+in-memory append. With `acks=0` the broker sends no reply. A retry can
+produce duplicates until producer idempotency is implemented.
 
-A consumer fetches the update, processes it and commits `43` as the next
-offset to read. The broker stores that position separately for each group,
-topic and partition. Another group can still replay `42` while the record
-is retained.
+A consumer that processes offset `42` requests `43` next. It can replay
+the record by asking for `42` again. Fetch returns immediately without
+waiting for more data. Consumers currently track their own positions.
 
 ## Storage and recovery
 
@@ -57,7 +55,7 @@ The planned disk format stores Kafka record batches in append-only segments.
 A sparse index maps offsets to file positions. Retention removes old
 segments without renumbering the remaining records.
 
-The broker acknowledges a batch once the OS accepts the full write.
+With persistence, the broker will acknowledge a batch once the OS accepts the full write.
 On restart, it discards an incomplete final batch and restores producer
 state and committed offsets. This covers broker process crashes. A power
 loss can still erase acknowledged writes.

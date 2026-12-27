@@ -6,10 +6,9 @@ systems and low-latency event processing.
 
 ## Status
 
-The broker supports Kafka `ApiVersions` (v0–4) and `Metadata` (v7).
-Clients can discover topics and partitions. Each partition has an in-memory
-log. The protocol library validates uncompressed Kafka v2 record batches.
-Kafka `Produce`, `Fetch` and disk persistence are still planned.
+Kafka clients can publish, read and replay records on one broker.
+The broker supports `ApiVersions` (v0–4), `Metadata` (v7), `Produce` (v7)
+and basic `Fetch` (v4). Records live in memory and disappear on restart.
 See the [V1 architecture](docs/architecture.md).
 
 ## Build and test
@@ -39,16 +38,21 @@ Start the broker with two topics. Each has one partition (0) led by broker 1.
 ./build/broker --topic prices --topic trades
 ```
 
-In another terminal, run `kcat -b 127.0.0.1:9092 -L` to list the topics
-if you have kcat installed. You can also send an `ApiVersions` v0 request directly.
+In another terminal, use `kcat` to publish two prices and read them back.
 
 ```sh
-echo '0000000a 0012 0000 00000001 ffff' | xxd -r -p | nc -N 127.0.0.1 9092 | xxd -p
-# 0000001600000001000000000002000300070007001200000004
+printf '65000\n65010\n' | kcat -b 127.0.0.1:9092 -t prices -p 0 -P
+kcat -b 127.0.0.1:9092 -t prices -p 0 -C -o 0 -c 2 -f '%o %s\n'
+# 0 65000
+# 1 65010
 ```
 
-The reply repeats correlation ID 1 and lists `Metadata` (key 3)
-and `ApiVersions` (key 18).
+Run the consumer again to replay both records. Use `-o 1 -c 1` to read
+only the second record.
+
+Use uncompressed, non-idempotent producers. Consumers must select the
+partition and starting offset explicitly and disable automatic commits.
+Fetch returns immediately, even when no records are available.
 
 For transport tests, start the broker with `--framed-echo` for length-prefixed
 messages or `--raw-echo` for plain text.

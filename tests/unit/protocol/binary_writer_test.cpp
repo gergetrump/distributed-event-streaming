@@ -162,3 +162,11 @@ TEST(BinaryWriter, AppendsEmptyTaggedFieldsAsZeroCount) {
     const std::uint8_t expected[]{0x00, 0x2a, 0x00};
     EXPECT_TRUE(std::ranges::equal(writer.data(), expected));
 }
+
+TEST(BinaryWriter, WritesSigned64BitOffsets) {
+    protocol::BinaryWriter writer;
+    writer.writeInt64(0x0102030405060708LL);
+    writer.writeInt64(-1);
+    const std::uint8_t expected[]{1, 2, 3, 4, 5, 6, 7, 8, 255, 255, 255, 255, 255, 255, 255, 255};
+    EXPECT_TRUE(std::ranges::equal(writer.data(), expected));
+}

@@ -1,8 +1,11 @@
 #include "request_handler.hpp"
+#include "fetch.hpp"
+#include "produce.hpp"
 
 #include <algorithm>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace protocol {
 namespace {
@@ -14,7 +17,9 @@ struct ApiVersionRange {
 };
 
 constexpr ApiVersionRange apiVersions{18, 0, 4};
-constexpr ApiVersionRange supportedApis[]{{metadataKey, metadataVersion, metadataVersion},
+constexpr ApiVersionRange supportedApis[]{{produceKey, produceVersion, produceVersion},
+                                          {fetchKey, fetchVersion, fetchVersion},
+                                          {metadataKey, metadataVersion, metadataVersion},
                                           apiVersions};
 constexpr std::int16_t unsupportedVersion = 35;
 constexpr std::int16_t invalidRequest = 42;
@@ -90,12 +95,26 @@ void encodeResponseHeader(BinaryWriter &writer, const RequestHeader &request) {
 }
 
 std::vector<std::uint8_t> handleRequest(std::span<const std::uint8_t> payload,
-                                        const BrokerMetadata &broker) {
+                                        BrokerMetadata &broker) {
     BinaryReader reader(payload);
     const auto request = decodeRequestHeader(reader);
     BinaryWriter writer;
     encodeResponseHeader(writer, request);
     switch (request.apiKey) {
+    case produceKey:
+        if (request.apiVersion != produceVersion) {
+            throw std::invalid_argument("Unsupported Produce version");
+        }
+        if (!handleProduce(reader, writer, broker)) {
+            return {};
+        }
+        break;
+    case fetchKey:
+        if (request.apiVersion != fetchVersion) {
+            throw std::invalid_argument("Unsupported Fetch version");
+        }
+        handleFetch(reader, writer, broker);
+        break;
     case apiVersions.key:
         writeApiVersions(writer, request, readApiVersions(reader, request));
         break;
@@ -108,7 +127,7 @@ std::vector<std::uint8_t> handleRequest(std::span<const std::uint8_t> payload,
     default:
         throw std::invalid_argument("Unsupported Kafka API");
     }
-    return {writer.data().begin(), writer.data().end()};
+    return std::move(writer).takeBytes();
 }
 
 } // namespace protocol
