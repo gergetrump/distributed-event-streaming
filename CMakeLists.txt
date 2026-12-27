@@ -9,19 +9,22 @@ FetchContent_Declare(asio
 FetchContent_MakeAvailable(asio)
 find_package(Threads REQUIRED)
 
+add_library(protocol STATIC
+    src/protocol/binary_reader.cpp
+    src/protocol/binary_writer.cpp
+)
+target_include_directories(protocol PUBLIC src)
+target_compile_features(protocol PUBLIC cxx_std_23)
+target_compile_options(protocol PRIVATE -Wall -Wextra -Wpedantic)
+
 add_executable(broker
     src/main.cpp
     src/network/tcp_server.cpp
 )
 target_include_directories(broker SYSTEM PRIVATE ${asio_SOURCE_DIR}/include)
 target_compile_definitions(broker PRIVATE ASIO_STANDALONE)
-target_link_libraries(broker PRIVATE Threads::Threads)
-target_compile_features(broker PRIVATE cxx_std_23)
-target_compile_options(broker PRIVATE
-    -Wall
-    -Wextra
-    -Wpedantic
-)
+target_link_libraries(broker PRIVATE protocol Threads::Threads)
+target_compile_options(broker PRIVATE -Wall -Wextra -Wpedantic)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -39,9 +42,7 @@ if(BUILD_TESTING)
         tests/unit/protocol/binary_writer_test.cpp
         tests/unit/protocol/request_header_test.cpp
     )
-    target_compile_features(broker_tests PRIVATE cxx_std_23)
-    target_include_directories(broker_tests PRIVATE src)
-    target_link_libraries(broker_tests PRIVATE GTest::gtest_main)
+    target_link_libraries(broker_tests PRIVATE protocol GTest::gtest_main)
 
     include(GoogleTest)
     gtest_discover_tests(broker_tests PROPERTIES LABELS unit)
