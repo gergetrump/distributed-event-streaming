@@ -22,7 +22,8 @@ When all worker slots are busy, a connection can hold one complete request
 while it waits. A slow reader holds its reply but frees the worker slot.
 The connection and frame limits bound how much data can accumulate.
 
-The worker decodes Kafka request headers and answers `ApiVersions`.
+The worker answers `ApiVersions` and `Metadata` requests. It lists topics
+configured at startup and returns an error for unknown topics.
 It will own the partition logs and producer state once storage is implemented.
 
 One worker can check for retries, assign offsets and append batches without

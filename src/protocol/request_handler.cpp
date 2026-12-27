@@ -7,8 +7,15 @@
 namespace protocol {
 namespace {
 
-constexpr std::int16_t apiVersionsKey = 18;
-constexpr std::int16_t maxSupportedVersion = 4;
+struct ApiVersionRange {
+    std::int16_t key;
+    std::int16_t min;
+    std::int16_t max;
+};
+
+constexpr ApiVersionRange apiVersions{18, 0, 4};
+constexpr ApiVersionRange supportedApis[]{{metadataKey, metadataVersion, metadataVersion},
+                                          apiVersions};
 constexpr std::int16_t unsupportedVersion = 35;
 constexpr std::int16_t invalidRequest = 42;
 
@@ -22,7 +29,7 @@ bool validIdentifier(std::string_view value) {
 }
 
 std::int16_t readApiVersions(BinaryReader &reader, const RequestHeader &request) {
-    if (request.apiVersion > maxSupportedVersion) {
+    if (request.apiVersion > apiVersions.max) {
         return unsupportedVersion;
     }
 
@@ -43,18 +50,23 @@ void writeApiVersions(BinaryWriter &writer, const RequestHeader &request, std::i
     // Unsupported versions use the v0 response format so the client can retry.
     const auto version = error == unsupportedVersion ? 0 : request.apiVersion;
     const bool flexible = version != 0 && request.isFlexible();
-    const auto count = error == invalidRequest ? 0 : 1;
+    std::span<const ApiVersionRange> apis = supportedApis;
+    if (error == unsupportedVersion) {
+        apis = {&apiVersions, 1};
+    } else if (error == invalidRequest) {
+        apis = {};
+    }
 
     writer.writeInt16(error);
     if (flexible) {
-        writer.writeUnsignedVarint(count + 1);
+        writer.writeUnsignedVarint(apis.size() + 1);
     } else {
-        writer.writeInt32(count);
+        writer.writeInt32(apis.size());
     }
-    if (count != 0) {
-        writer.writeInt16(apiVersionsKey);
-        writer.writeInt16(0);
-        writer.writeInt16(maxSupportedVersion);
+    for (const auto &api : apis) {
+        writer.writeInt16(api.key);
+        writer.writeInt16(api.min);
+        writer.writeInt16(api.max);
         if (flexible) {
             writer.writeEmptyTaggedFields();
         }
@@ -72,22 +84,30 @@ void writeApiVersions(BinaryWriter &writer, const RequestHeader &request, std::i
 void encodeResponseHeader(BinaryWriter &writer, const RequestHeader &request) {
     writer.writeInt32(request.correlationId);
     // ApiVersions always uses response header v0, even for flexible bodies.
-    if (request.apiKey != apiVersionsKey && request.isFlexible()) {
+    if (request.apiKey != apiVersions.key && request.isFlexible()) {
         writer.writeEmptyTaggedFields();
     }
 }
 
-std::vector<std::uint8_t> handleRequest(std::span<const std::uint8_t> payload) {
+std::vector<std::uint8_t> handleRequest(std::span<const std::uint8_t> payload,
+                                        const BrokerMetadata &broker) {
     BinaryReader reader(payload);
     const auto request = decodeRequestHeader(reader);
-    if (request.apiKey != apiVersionsKey) {
-        throw std::invalid_argument("Unsupported Kafka API");
-    }
-
-    const auto error = readApiVersions(reader, request);
     BinaryWriter writer;
     encodeResponseHeader(writer, request);
-    writeApiVersions(writer, request, error);
+    switch (request.apiKey) {
+    case apiVersions.key:
+        writeApiVersions(writer, request, readApiVersions(reader, request));
+        break;
+    case metadataKey:
+        if (request.apiVersion != metadataVersion) {
+            throw std::invalid_argument("Unsupported Metadata version");
+        }
+        handleMetadata(reader, writer, broker);
+        break;
+    default:
+        throw std::invalid_argument("Unsupported Kafka API");
+    }
     return {writer.data().begin(), writer.data().end()};
 }
 

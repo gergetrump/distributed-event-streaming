@@ -11,6 +11,17 @@
 #include <string_view>
 #include <vector>
 
+TEST(BinaryReader, ReadsBooleansAndLeavesInvalidInputUnread) {
+    const std::uint8_t data[]{0, 1, 2};
+    protocol::BinaryReader reader(data);
+    EXPECT_FALSE(reader.readBool());
+    EXPECT_TRUE(reader.readBool());
+    EXPECT_THROW(reader.readBool(), std::invalid_argument);
+    EXPECT_EQ(reader.remaining(), 1);
+    protocol::BinaryReader empty({});
+    EXPECT_THROW(empty.readBool(), std::out_of_range);
+}
+
 TEST(BinaryReader, ReadsInt16InBigEndianOrder) {
     const std::vector<std::uint8_t> data{0x01, 0x02};
     protocol::BinaryReader reader(data);

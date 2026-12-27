@@ -1,0 +1,93 @@
+#include "metadata.hpp"
+
+#include <algorithm>
+#include <optional>
+#include <stdexcept>
+
+namespace protocol {
+namespace {
+
+constexpr std::int32_t brokerId = 1;
+constexpr std::int16_t unknownTopicOrPartition = 3;
+constexpr std::int16_t invalidTopic = 17;
+
+void writePartition(BinaryWriter &writer) {
+    writer.writeInt16(0); // error code
+    writer.writeInt32(0); // partition
+    writer.writeInt32(brokerId);
+    writer.writeInt32(0); // leader epoch
+    writer.writeInt32(1); // replicas
+    writer.writeInt32(brokerId);
+    writer.writeInt32(1); // in-sync replicas
+    writer.writeInt32(brokerId);
+    writer.writeInt32(0); // offline replicas
+}
+
+void writeTopic(BinaryWriter &writer, std::string_view name, const BrokerMetadata &broker) {
+    std::int16_t error = 0;
+    if (!validTopicName(name)) {
+        error = invalidTopic;
+    } else if (!broker.topics.contains(name)) {
+        error = unknownTopicOrPartition;
+    }
+
+    writer.writeInt16(error);
+    writer.writeNullableString(name);
+    writer.writeBool(false); // internal
+    writer.writeInt32(error == 0 ? 1 : 0);
+    if (error == 0) {
+        writePartition(writer);
+    }
+    if (writer.size() > broker.maxFrameBytes) {
+        throw std::length_error("Metadata response exceeds the frame limit");
+    }
+}
+
+} // namespace
+
+bool validTopicName(std::string_view name) {
+    return !name.empty() && name.size() <= 249 && name != "." && name != ".." &&
+           std::ranges::all_of(name, [](char c) {
+               return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                      c == '.' || c == '_' || c == '-';
+           });
+}
+
+void handleMetadata(BinaryReader &reader, BinaryWriter &writer, const BrokerMetadata &broker) {
+    const auto count = reader.readInt32();
+    if (count < -1) {
+        throw std::invalid_argument("Invalid Metadata topic count");
+    }
+
+    writer.writeInt32(0); // throttle time
+    writer.writeInt32(1); // brokers
+    writer.writeInt32(brokerId);
+    writer.writeNullableString("127.0.0.1");
+    writer.writeInt32(broker.port);
+    writer.writeNullableString(std::nullopt); // rack
+    writer.writeNullableString(std::nullopt); // cluster ID
+    writer.writeInt32(brokerId);              // controller
+
+    if (count == -1) {
+        writer.writeInt32(broker.topics.size());
+        for (const auto &name : broker.topics) {
+            writeTopic(writer, name, broker);
+        }
+    } else {
+        writer.writeInt32(count);
+        for (std::int32_t i = 0; i < count; ++i) {
+            const auto name = reader.readNullableString();
+            if (!name) {
+                throw std::invalid_argument("Null topic name in Metadata request");
+            }
+            writeTopic(writer, *name, broker);
+        }
+    }
+
+    reader.readBool(); // The broker disables automatic topic creation.
+    if (reader.remaining() != 0) {
+        throw std::invalid_argument("Trailing bytes in Metadata request");
+    }
+}
+
+} // namespace protocol

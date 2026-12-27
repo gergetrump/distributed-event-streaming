@@ -134,8 +134,8 @@ def test_api_versions_on_one_connection():
         flexible = struct.pack(">hhih", 18, 3, 42, 3) + b"app\x00\x04app\x041.0\x00"
         client.sendall(frame(classic) + frame(flexible))
 
-        v0 = struct.pack(">ihihhh", 41, 0, 1, 18, 0, 4)
-        v3 = struct.pack(">ihBhhhBiB", 42, 0, 2, 18, 0, 4, 0, 0, 0)
+        v0 = struct.pack(">ihihhhhhh", 41, 0, 2, 3, 7, 7, 18, 0, 4)
+        v3 = struct.pack(">ihBhhhBhhhBiB", 42, 0, 3, 3, 7, 7, 0, 18, 0, 4, 0, 0, 0)
         expect_bytes(client, frame(v0) + frame(v3))
 
 
@@ -145,4 +145,30 @@ def test_malformed_request_only_disconnects_its_sender():
         assert malformed.recv(1) == b""
 
         healthy.sendall(frame(struct.pack(">hhih", 18, 0, 2, -1)))
-        expect_bytes(healthy, frame(struct.pack(">ihihhh", 2, 0, 1, 18, 0, 4)))
+        expect_bytes(healthy, frame(struct.pack(">ihihhhhhh", 2, 0, 2, 3, 7, 7, 18, 0, 4)))
+
+
+def test_metadata_advertises_bound_port_and_partition_leader():
+    with broker("--topic", "prices") as connect, connect() as client:
+        port = client.getpeername()[1]
+        request = struct.pack(">hhihi?", 3, 7, 42, -1, -1, False)
+        client.sendall(frame(request))
+
+        header = struct.pack(">ii", 42, 0)
+        brokers = struct.pack(">iih9sih", 1, 1, 9, b"127.0.0.1", port, -1)
+        cluster = struct.pack(">hi", -1, 1)
+        topics = struct.pack(">ihh6s?i", 1, 0, 6, b"prices", False, 1)
+        partition = struct.pack(">hiiiiiiii", 0, 0, 1, 0, 1, 1, 1, 1, 0)
+        expect_bytes(client, frame(header + brokers + cluster + topics + partition))
+
+
+def test_metadata_does_not_create_unknown_topics():
+    with broker() as connect, connect() as client:
+        port = client.getpeername()[1]
+        header = struct.pack(">hhih", 3, 7, 1, -1)
+        client.sendall(frame(header + struct.pack(">ih3s?", 1, 3, b"btc", True)))
+        prefix = struct.pack(">iiiih9sihhi", 1, 0, 1, 1, 9, b"127.0.0.1", port, -1, -1, 1)
+        expect_bytes(client, frame(prefix + struct.pack(">ihh3s?i", 1, 3, 3, b"btc", False, 0)))
+
+        client.sendall(frame(header + struct.pack(">i?", -1, False)))
+        expect_bytes(client, frame(prefix + struct.pack(">i", 0)))

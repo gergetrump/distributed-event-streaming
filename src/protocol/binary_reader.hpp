@@ -14,6 +14,7 @@ class BinaryReader {
 
     [[nodiscard]] std::size_t remaining() const noexcept { return bytes_.size(); }
 
+    bool readBool();
     std::int16_t readInt16();
     std::int32_t readInt32();
     std::uint32_t readUnsignedVarint();

@@ -17,6 +17,14 @@ TEST(BinaryWriter, StartsEmpty) {
     EXPECT_EQ(writer.size(), 0);
 }
 
+TEST(BinaryWriter, WritesBooleansAsSingleBytes) {
+    protocol::BinaryWriter writer;
+    writer.writeBool(true);
+    writer.writeBool(false);
+    const std::uint8_t expected[]{1, 0};
+    EXPECT_TRUE(std::ranges::equal(writer.data(), expected));
+}
+
 TEST(BinaryWriter, WritesSignedInt16InBigEndianOrder) {
     protocol::BinaryWriter writer;
     writer.writeInt16(258);

@@ -14,6 +14,7 @@ class BinaryWriter {
     [[nodiscard]] std::span<const std::uint8_t> data() const noexcept { return bytes_; }
     [[nodiscard]] std::size_t size() const noexcept { return bytes_.size(); }
 
+    void writeBool(bool value);
     void writeInt16(std::int16_t value);
     void writeInt32(std::int32_t value);
     void writeUnsignedVarint(std::uint32_t value);

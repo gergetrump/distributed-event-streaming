@@ -3,8 +3,10 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 using Bytes = std::vector<std::uint8_t>;
@@ -22,53 +24,131 @@ TEST(ResponseHeader, AddsTagsOnlyForFlexibleApisOtherThanApiVersions) {
 
 TEST(ApiVersions, AdvertisesOnlyImplementedVersionsInClassicResponses) {
     Bytes request{0, 18, 0, 0, 0x12, 0x34, 0x56, 0x78, 0xff, 0xff};
-    Bytes expected{0x12, 0x34, 0x56, 0x78, 0, 0, 0, 0, 0, 1, 0, 18, 0, 0, 0, 4};
-    EXPECT_EQ(protocol::handleRequest(request), expected);
+    Bytes expected{0x12, 0x34, 0x56, 0x78, 0, 0, 0, 0, 0, 2, 0, 3, 0, 7, 0, 7, 0, 18, 0, 0, 0, 4};
+    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
 
     expected.insert(expected.end(), 4, 0);
     request[3] = 1;
-    EXPECT_EQ(protocol::handleRequest(request), expected);
+    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
     request[3] = 2;
-    EXPECT_EQ(protocol::handleRequest(request), expected);
+    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
 }
 
 TEST(ApiVersions, SkipsUnknownTagsAndEncodesFlexibleResponses) {
     Bytes request{0,    18, 0,   3,   0xff, 0xff, 0xff, 0xff, 0,   0, 1, 2, 1,
                   0xaa, 4,  'a', '-', 'b',  4,    '1',  '.',  '0', 1, 5, 1, 0xbb};
-    const Bytes expected{0xff, 0xff, 0xff, 0xff, 0, 0, 2, 0, 18, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0};
-    EXPECT_EQ(protocol::handleRequest(request), expected);
+    const Bytes expected{0xff, 0xff, 0xff, 0xff, 0, 0, 3, 0, 3, 0, 7, 0, 7,
+                         0,    0,    18,   0,    0, 0, 4, 0, 0, 0, 0, 0, 0};
+    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
     request[3] = 4;
-    EXPECT_EQ(protocol::handleRequest(request), expected);
+    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
 }
 
 TEST(ApiVersions, RepliesInVersionZeroFormatForUnsupportedVersions) {
     const Bytes request{0, 18, 0, 5, 0, 0, 0, 42, 0xff, 0xff, 0, 0xff};
     const Bytes expected{0, 0, 0, 42, 0, 35, 0, 0, 0, 1, 0, 18, 0, 0, 0, 4};
-    EXPECT_EQ(protocol::handleRequest(request), expected);
+    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
 }
 
 TEST(ApiVersions, ReportsInvalidClientSoftwareIdentifiers) {
     Bytes request{0, 18, 0, 3, 0, 0, 0, 1, 0, 0, 0, 2, 'a', 2, '1', 0};
     const Bytes expected{0, 0, 0, 1, 0, 42, 1, 0, 0, 0, 0, 0};
     request[12] = '-';
-    EXPECT_EQ(protocol::handleRequest(request), expected);
+    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
     request[12] = 'a';
     request[14] = '_';
-    EXPECT_EQ(protocol::handleRequest(request), expected);
+    EXPECT_EQ(protocol::handleRequest(request, {}), expected);
 }
 
 TEST(ApiVersions, RejectsIncompleteBodiesAndTrailingData) {
     Bytes request{0, 18, 0, 3, 0, 0, 0, 1, 0, 0, 0, 2, 'a', 2, '1', 0};
     for (std::size_t length = 11; length < request.size(); ++length) {
-        EXPECT_THROW(protocol::handleRequest(std::span{request}.first(length)), std::out_of_range);
+        EXPECT_THROW(protocol::handleRequest(std::span{request}.first(length), {}),
+                     std::out_of_range);
     }
     request.push_back(0);
-    EXPECT_THROW(protocol::handleRequest(request), std::invalid_argument);
+    EXPECT_THROW(protocol::handleRequest(request, {}), std::invalid_argument);
     request[3] = 0;
-    EXPECT_THROW(protocol::handleRequest(request), std::invalid_argument);
+    EXPECT_THROW(protocol::handleRequest(request, {}), std::invalid_argument);
 }
 
 TEST(RequestHandler, RejectsUnimplementedApis) {
-    const Bytes metadata{0, 3, 0, 0, 0, 0, 0, 1, 0, 0};
-    EXPECT_THROW(protocol::handleRequest(metadata), std::invalid_argument);
+    const Bytes produce{0, 0, 0, 0, 0, 0, 0, 1, 0, 0};
+    EXPECT_THROW(protocol::handleRequest(produce, {}), std::invalid_argument);
+}
+
+TEST(Metadata, EmptyTopicArrayRequestsOnlyBrokerInformation) {
+    const protocol::BrokerMetadata broker{9092, {"prices"}};
+    const Bytes request{0, 3, 0, 7, 0, 0, 0, 42, 0, 0, 0, 0, 0, 0, 0};
+    const Bytes expected{0,    0,    0,   42,  0,   0, 0, 0,    0,    0,    0,
+                         1,    0,    0,   0,   1,   0, 9, '1',  '2',  '7',  '.',
+                         '0',  '.',  '0', '.', '1', 0, 0, 0x23, 0x84, 0xff, 0xff,
+                         0xff, 0xff, 0,   0,   0,   1, 0, 0,    0,    0};
+    EXPECT_EQ(protocol::handleRequest(request, broker), expected);
+}
+
+TEST(Metadata, FiltersRequestedTopicsAndReportsErrorsPerTopic) {
+    const protocol::BrokerMetadata broker{9092, {"btc", "eth"}};
+    const Bytes request{0, 3, 0, 7,   0, 0, 0,   1, 0, 0,   0,   0,   0,
+                        3, 0, 1, 'x', 0, 1, '!', 0, 3, 'b', 't', 'c', 0};
+    const auto response = protocol::handleRequest(request, broker);
+    protocol::BinaryReader topics(response);
+    EXPECT_EQ(topics.readInt32(), 1); // correlation ID
+    EXPECT_EQ(topics.readInt32(), 0); // throttle time
+    ASSERT_EQ(topics.readInt32(), 1); // broker count
+    EXPECT_EQ(topics.readInt32(), 1);
+    EXPECT_EQ(topics.readNullableString(), "127.0.0.1");
+    EXPECT_EQ(topics.readInt32(), 9092);
+    EXPECT_EQ(topics.readNullableString(), std::nullopt);
+    EXPECT_EQ(topics.readNullableString(), std::nullopt);
+    EXPECT_EQ(topics.readInt32(), 1); // controller
+    EXPECT_EQ(topics.readInt32(), 3);
+    EXPECT_EQ(topics.readInt16(), 3);
+    EXPECT_EQ(topics.readNullableString(), "x");
+    EXPECT_FALSE(topics.readBool());
+    EXPECT_EQ(topics.readInt32(), 0);
+    EXPECT_EQ(topics.readInt16(), 17);
+    EXPECT_EQ(topics.readNullableString(), "!");
+    EXPECT_FALSE(topics.readBool());
+    EXPECT_EQ(topics.readInt32(), 0);
+    EXPECT_EQ(topics.readInt16(), 0);
+    EXPECT_EQ(topics.readNullableString(), "btc");
+    EXPECT_FALSE(topics.readBool());
+    EXPECT_EQ(topics.readInt32(), 1);
+    EXPECT_EQ(topics.remaining(), 34);
+}
+
+TEST(Metadata, EnforcesFrameLimitWhenListingTopics) {
+    const protocol::BrokerMetadata broker{9092, {"btc", "eth"}, 100};
+    const Bytes request{0, 3, 0, 7, 0, 0, 0, 1, 0, 0, 0xff, 0xff, 0xff, 0xff, 0};
+    EXPECT_THROW(protocol::handleRequest(request, broker), std::length_error);
+}
+
+TEST(Metadata, ValidatesTopicNames) {
+    EXPECT_TRUE(protocol::validTopicName("btc_USD-1.prices"));
+    EXPECT_TRUE(protocol::validTopicName(std::string(249, 'x')));
+    EXPECT_FALSE(protocol::validTopicName(std::string(250, 'x')));
+    for (const auto name : {"", ".", "..", "btc/usd", "two words"}) {
+        EXPECT_FALSE(protocol::validTopicName(name));
+    }
+}
+
+TEST(Metadata, RejectsInvalidRequests) {
+    const protocol::BrokerMetadata broker{9092, {}};
+    const Bytes header{0, 3, 0, 7, 0, 0, 0, 1, 0, 0};
+    const Bytes invalidBodies[]{{0xff, 0xff, 0xff, 0xfe, 0},
+                                {0, 0, 0, 1, 0xff, 0xff, 0},
+                                {0, 0, 0, 0, 2},
+                                {0, 0, 0, 0, 0, 0}};
+    for (const auto &body : invalidBodies) {
+        auto request = header;
+        request.insert(request.end(), body.begin(), body.end());
+        EXPECT_THROW(protocol::handleRequest(request, broker), std::invalid_argument);
+    }
+
+    auto request = header;
+    request.insert(request.end(), {0x7f, 0xff, 0xff, 0xff, 0});
+    EXPECT_THROW(protocol::handleRequest(request, broker), std::out_of_range);
+    request[3] = 8;
+    EXPECT_THROW(protocol::handleRequest(request, broker), std::invalid_argument);
 }

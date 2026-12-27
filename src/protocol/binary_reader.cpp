@@ -19,6 +19,13 @@ template <typename T> T BinaryReader::readInteger() {
     return static_cast<T>(value);
 }
 
+bool BinaryReader::readBool() {
+    if (!bytes_.empty() && bytes_.front() > 1) {
+        throw std::invalid_argument("Invalid boolean");
+    }
+    return readInteger<std::uint8_t>() != 0;
+}
+
 std::int16_t BinaryReader::readInt16() { return readInteger<std::int16_t>(); }
 
 std::int32_t BinaryReader::readInt32() { return readInteger<std::int32_t>(); }

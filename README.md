@@ -6,8 +6,9 @@ systems and low-latency event processing.
 
 ## Status
 
-The broker answers Kafka `ApiVersions` requests (v0–4) over TCP.
-Topic discovery, publishing, fetching and storage are still planned. See the
+The broker supports Kafka `ApiVersions` (v0–4) and `Metadata` (v7).
+Clients can discover topics and partitions. Publishing, fetching and
+storage are still planned. See the
 [V1 architecture](docs/architecture.md).
 
 ## Build and test
@@ -31,16 +32,22 @@ To build only the broker, skip the Python setup and configure with
 
 ## Try it locally
 
-Run `./build/broker` in one terminal. In another, send an `ApiVersions`
-v0 request with correlation ID 1.
+Start the broker with two topics. Each has one partition (0) led by broker 1.
+
+```sh
+./build/broker --topic prices --topic trades
+```
+
+In another terminal, run `kcat -b 127.0.0.1:9092 -L` to list the topics
+if you have kcat installed. You can also send an `ApiVersions` v0 request directly.
 
 ```sh
 echo '0000000a 0012 0000 00000001 ffff' | xxd -r -p | nc -N 127.0.0.1 9092 | xxd -p
-# 0000001000000001000000000001001200000004
+# 0000001600000001000000000002000300070007001200000004
 ```
 
-The reply repeats the correlation ID and lists one API, `ApiVersions`
-(key 18), with versions 0 through 4.
+The reply repeats correlation ID 1 and lists `Metadata` (key 3)
+and `ApiVersions` (key 18).
 
 For transport tests, start the broker with `--framed-echo` for length-prefixed
 messages or `--raw-echo` for plain text.
@@ -48,6 +55,7 @@ messages or `--raw-echo` for plain text.
 | Option | Default | Meaning |
 |---|---:|---|
 | `--port` | 9092 | Loopback port. Use 0 to choose a free port. |
+| `--topic` | None | Topic to advertise at startup. Repeat for more topics. |
 | `--max-connections` | 128 | Maximum active clients |
 | `--max-frame-bytes` | 1048576 | Maximum payload size |
 | `--queue-depth` | 32 | Maximum requests submitted to the worker at once |

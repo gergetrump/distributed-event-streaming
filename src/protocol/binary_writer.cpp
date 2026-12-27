@@ -11,6 +11,8 @@ template <typename T> void BinaryWriter::writeInteger(T value) {
     }
 }
 
+void BinaryWriter::writeBool(bool value) { bytes_.push_back(value); }
+
 void BinaryWriter::writeInt16(std::int16_t value) { writeInteger(value); }
 
 void BinaryWriter::writeInt32(std::int32_t value) { writeInteger(value); }
