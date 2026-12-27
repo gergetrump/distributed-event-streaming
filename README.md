@@ -8,14 +8,15 @@ systems and low-latency event processing.
 
 The broker supports Kafka `ApiVersions` (v0–4) and `Metadata` (v7).
 Clients can discover topics and partitions. Each partition has an in-memory
-log. Kafka `Produce`, `Fetch` and disk persistence are still planned.
+log. The protocol library validates uncompressed Kafka v2 record batches.
+Kafka `Produce`, `Fetch` and disk persistence are still planned.
 See the [V1 architecture](docs/architecture.md).
 
 ## Build and test
 
 Requires Linux, CMake 3.25 or newer and a C++23 compiler. CMake downloads
-standalone Asio and GoogleTest during configuration. The integration tests
-use pytest with Python 3.10 or newer. If your Python installation lacks
+standalone Asio, Google CRC32C and GoogleTest during configuration.
+The integration tests use pytest with Python 3.10 or newer. If Python lacks
 `ensurepip`, use `uv venv --seed .venv` for the first step.
 
 ```sh

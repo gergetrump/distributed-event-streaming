@@ -44,6 +44,10 @@ is retained.
 
 ## Storage and recovery
 
+The record batch decoder checks the CRC32C checksum, record boundaries,
+offsets and timestamps. It accepts uncompressed, non-transactional v2
+producer batches and leaves keys and values in their original byte format.
+
 The in-memory log assigns offsets per record. A batch of three records
 starting at offset 0 gets offsets 0 through 2. A read from offset 1 returns
 the whole batch so the client can skip the first record. Reads leave the

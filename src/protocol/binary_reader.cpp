@@ -1,6 +1,8 @@
 #include "binary_reader.hpp"
 
+#include <limits>
 #include <stdexcept>
+#include <type_traits>
 
 namespace protocol {
 
@@ -11,7 +13,7 @@ template <typename T> T BinaryReader::readInteger() {
         throw std::out_of_range("Incomplete integer");
     }
 
-    std::uint32_t value = 0;
+    std::make_unsigned_t<T> value = 0;
     for (auto byte : bytes_.first(sizeof(T))) {
         value = (value << 8) | byte;
     }
@@ -23,20 +25,33 @@ bool BinaryReader::readBool() {
     if (!bytes_.empty() && bytes_.front() > 1) {
         throw std::invalid_argument("Invalid boolean");
     }
-    return readInteger<std::uint8_t>() != 0;
+    return readByte() != 0;
+}
+
+std::uint8_t BinaryReader::readByte() { return readInteger<std::uint8_t>(); }
+
+std::span<const std::uint8_t> BinaryReader::readBytes(std::size_t size) {
+    if (size > remaining()) {
+        throw std::out_of_range("Incomplete byte sequence");
+    }
+    const auto result = bytes_.first(size);
+    bytes_ = bytes_.subspan(size);
+    return result;
 }
 
 std::int16_t BinaryReader::readInt16() { return readInteger<std::int16_t>(); }
 
 std::int32_t BinaryReader::readInt32() { return readInteger<std::int32_t>(); }
 
-std::uint32_t BinaryReader::readUnsignedVarint() {
+std::int64_t BinaryReader::readInt64() { return readInteger<std::int64_t>(); }
+
+template <typename T> T BinaryReader::readVarUint() {
     auto cursor = *this;
-    std::uint32_t value = 0;
+    T value = 0;
     for (unsigned shift = 0;; shift += 7) {
-        const std::uint32_t byte = cursor.readInteger<std::uint8_t>();
-        if (shift == 28 && byte > 0x0f) {
-            throw std::invalid_argument("Unsigned varint exceeds 32 bits");
+        const T byte = cursor.readByte();
+        if (byte > (std::numeric_limits<T>::max() >> shift)) {
+            throw std::invalid_argument("Variable-length integer overflow");
         }
 
         value |= (byte & 0x7f) << shift;
@@ -45,6 +60,19 @@ std::uint32_t BinaryReader::readUnsignedVarint() {
             return value;
         }
     }
+}
+
+std::uint32_t BinaryReader::readUnsignedVarint() { return readVarUint<std::uint32_t>(); }
+
+// Kafka ZigZag encodes 0, -1, 1, -2, ... as 0, 1, 2, 3, ...
+std::int32_t BinaryReader::readVarint() {
+    const auto value = readUnsignedVarint();
+    return static_cast<std::int32_t>((value >> 1) ^ -(value & 1));
+}
+
+std::int64_t BinaryReader::readVarlong() {
+    const auto value = readVarUint<std::uint64_t>();
+    return static_cast<std::int64_t>((value >> 1) ^ -(value & 1));
 }
 
 std::optional<std::string_view> BinaryReader::readNullableString() {
@@ -75,12 +103,8 @@ std::string_view BinaryReader::readCompactString() {
 }
 
 std::string_view BinaryReader::readStringBytes(std::size_t size) {
-    if (size > remaining()) {
-        throw std::out_of_range("Incomplete string");
-    }
-    const auto *data = reinterpret_cast<const char *>(bytes_.data());
-    bytes_ = bytes_.subspan(size);
-    return std::string_view(data, size);
+    const auto bytes = readBytes(size);
+    return {reinterpret_cast<const char *>(bytes.data()), size};
 }
 
 void BinaryReader::skipTaggedFields() {

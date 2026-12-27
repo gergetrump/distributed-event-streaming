@@ -9,6 +9,18 @@ FetchContent_Declare(asio
 FetchContent_MakeAvailable(asio)
 find_package(Threads REQUIRED)
 
+FetchContent_Declare(crc32c
+    URL https://codeload.github.com/google/crc32c/tar.gz/2bbb3be42e20a0e6c0f7b39dc07dc863d9ffbc07
+    URL_HASH SHA256=56be8308f23626f82075a035daabd473c8e2b86344768c46182afe86edebf49d
+)
+block()
+    set(CRC32C_BUILD_TESTS OFF)
+    set(CRC32C_BUILD_BENCHMARKS OFF)
+    set(CRC32C_USE_GLOG OFF)
+    set(CRC32C_INSTALL OFF)
+    FetchContent_MakeAvailable(crc32c)
+endblock()
+
 add_library(storage STATIC src/storage/partition_log.cpp)
 target_include_directories(storage PUBLIC src)
 target_compile_features(storage PUBLIC cxx_std_23)
@@ -18,10 +30,11 @@ add_library(protocol STATIC
     src/protocol/binary_reader.cpp
     src/protocol/binary_writer.cpp
     src/protocol/metadata.cpp
+    src/protocol/record_batch.cpp
     src/protocol/request_header.cpp
     src/protocol/request_handler.cpp
 )
-target_link_libraries(protocol PUBLIC storage)
+target_link_libraries(protocol PUBLIC storage PRIVATE crc32c)
 target_compile_features(protocol PUBLIC cxx_std_23)
 target_compile_options(protocol PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -48,11 +61,12 @@ if(BUILD_TESTING)
         tests/unit/network/frame_test.cpp
         tests/unit/protocol/binary_reader_test.cpp
         tests/unit/protocol/binary_writer_test.cpp
+        tests/unit/protocol/record_batch_test.cpp
         tests/unit/protocol/request_header_test.cpp
         tests/unit/protocol/request_handler_test.cpp
         tests/unit/storage/partition_log_test.cpp
     )
-    target_link_libraries(broker_tests PRIVATE protocol GTest::gtest_main)
+    target_link_libraries(broker_tests PRIVATE protocol crc32c GTest::gtest_main)
 
     include(GoogleTest)
     gtest_discover_tests(broker_tests PROPERTIES LABELS unit)

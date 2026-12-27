@@ -286,3 +286,38 @@ TEST(BinaryReader, RejectsInvalidCompactStringsWithoutAdvancing) {
     EXPECT_EQ(shortReader.remaining(), sizeof(truncated));
     EXPECT_EQ(longReader.remaining(), sizeof(tooLong));
 }
+
+TEST(BinaryReader, ReadsByteInt64AndBoundedByteViews) {
+    const std::uint8_t data[]{0xff, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+    protocol::BinaryReader reader(data);
+    EXPECT_EQ(reader.readByte(), 0xff);
+    EXPECT_EQ(reader.readInt64(), 0x0102030405060708LL);
+    EXPECT_THROW(reader.readInt64(), std::out_of_range);
+    EXPECT_THROW(reader.readBytes(3), std::out_of_range);
+    EXPECT_EQ(reader.remaining(), 2u);
+    EXPECT_EQ(reader.readBytes(2).data(), data + 9);
+    EXPECT_EQ(reader.remaining(), 0u);
+}
+
+TEST(BinaryReader, DecodesSignedKafkaVarints) {
+    const std::uint8_t data[]{0,    1,    2,    0xc8, 1,    0xff, 0xff, 0xff, 0xff, 0x0f,
+                              0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 1};
+    protocol::BinaryReader reader(data);
+    EXPECT_EQ(reader.readVarint(), 0);
+    EXPECT_EQ(reader.readVarint(), -1);
+    EXPECT_EQ(reader.readVarint(), 1);
+    EXPECT_EQ(reader.readVarlong(), 100);
+    EXPECT_EQ(reader.readVarint(), INT32_MIN);
+    EXPECT_EQ(reader.readVarlong(), INT64_MIN);
+    EXPECT_EQ(reader.remaining(), 0u);
+}
+
+TEST(BinaryReader, RejectsInvalidVarlongsWithoutAdvancing) {
+    const std::uint8_t bytes[]{0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 2};
+    protocol::BinaryReader truncated(std::span{bytes}.first(9));
+    EXPECT_THROW(truncated.readVarlong(), std::out_of_range);
+    EXPECT_EQ(truncated.remaining(), 9u);
+    protocol::BinaryReader overflow(bytes);
+    EXPECT_THROW(overflow.readVarlong(), std::invalid_argument);
+    EXPECT_EQ(overflow.remaining(), 10u);
+}
