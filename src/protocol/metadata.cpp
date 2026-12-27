@@ -53,6 +53,13 @@ bool validTopicName(std::string_view name) {
            });
 }
 
+void BrokerMetadata::addTopic(std::string_view name) {
+    if (!validTopicName(name)) {
+        throw std::invalid_argument("Invalid topic name: " + std::string(name));
+    }
+    topics.try_emplace(std::string(name));
+}
+
 void handleMetadata(BinaryReader &reader, BinaryWriter &writer, const BrokerMetadata &broker) {
     const auto count = reader.readInt32();
     if (count < -1) {
@@ -70,7 +77,7 @@ void handleMetadata(BinaryReader &reader, BinaryWriter &writer, const BrokerMeta
 
     if (count == -1) {
         writer.writeInt32(broker.topics.size());
-        for (const auto &name : broker.topics) {
+        for (const auto &[name, log] : broker.topics) {
             writeTopic(writer, name, broker);
         }
     } else {

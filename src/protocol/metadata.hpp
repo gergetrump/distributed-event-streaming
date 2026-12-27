@@ -2,11 +2,12 @@
 
 #include "binary_reader.hpp"
 #include "binary_writer.hpp"
+#include "storage/partition_log.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <set>
+#include <map>
 #include <string>
 #include <string_view>
 
@@ -17,8 +18,10 @@ inline constexpr std::int16_t metadataVersion = 7;
 
 struct BrokerMetadata {
     std::uint16_t port;
-    std::set<std::string, std::less<>> topics;
+    std::map<std::string, storage::PartitionLog, std::less<>> topics;
     std::size_t maxFrameBytes = INT32_MAX;
+
+    void addTopic(std::string_view name);
 };
 
 bool validTopicName(std::string_view name);

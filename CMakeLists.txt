@@ -9,6 +9,11 @@ FetchContent_Declare(asio
 FetchContent_MakeAvailable(asio)
 find_package(Threads REQUIRED)
 
+add_library(storage STATIC src/storage/partition_log.cpp)
+target_include_directories(storage PUBLIC src)
+target_compile_features(storage PUBLIC cxx_std_23)
+target_compile_options(storage PRIVATE -Wall -Wextra -Wpedantic)
+
 add_library(protocol STATIC
     src/protocol/binary_reader.cpp
     src/protocol/binary_writer.cpp
@@ -16,7 +21,7 @@ add_library(protocol STATIC
     src/protocol/request_header.cpp
     src/protocol/request_handler.cpp
 )
-target_include_directories(protocol PUBLIC src)
+target_link_libraries(protocol PUBLIC storage)
 target_compile_features(protocol PUBLIC cxx_std_23)
 target_compile_options(protocol PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -45,6 +50,7 @@ if(BUILD_TESTING)
         tests/unit/protocol/binary_writer_test.cpp
         tests/unit/protocol/request_header_test.cpp
         tests/unit/protocol/request_handler_test.cpp
+        tests/unit/storage/partition_log_test.cpp
     )
     target_link_libraries(broker_tests PRIVATE protocol GTest::gtest_main)
 

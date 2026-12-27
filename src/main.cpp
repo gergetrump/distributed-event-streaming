@@ -37,11 +37,7 @@ int main(int argc, char **argv) {
             } else if (arg == "--framed-echo") {
                 framed_echo = true;
             } else if (arg == "--topic" && i + 1 < argc) {
-                const std::string_view name(argv[++i]);
-                if (!protocol::validTopicName(name)) {
-                    throw std::invalid_argument("Invalid topic name: " + std::string(name));
-                }
-                broker.topics.emplace(name);
+                broker.addTopic(argv[++i]);
             } else if (arg == "--port" && i + 1 < argc) {
                 config.port = number(argv[++i], 0, UINT16_MAX);
             } else if (arg == "--max-frame-bytes" && i + 1 < argc) {

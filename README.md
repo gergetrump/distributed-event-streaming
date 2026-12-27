@@ -7,9 +7,9 @@ systems and low-latency event processing.
 ## Status
 
 The broker supports Kafka `ApiVersions` (v0–4) and `Metadata` (v7).
-Clients can discover topics and partitions. Publishing, fetching and
-storage are still planned. See the
-[V1 architecture](docs/architecture.md).
+Clients can discover topics and partitions. Each partition has an in-memory
+log. Kafka `Produce`, `Fetch` and disk persistence are still planned.
+See the [V1 architecture](docs/architecture.md).
 
 ## Build and test
 

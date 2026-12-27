@@ -77,8 +77,24 @@ TEST(RequestHandler, RejectsUnimplementedApis) {
     EXPECT_THROW(protocol::handleRequest(produce, {}), std::invalid_argument);
 }
 
+TEST(Metadata, EachConfiguredTopicKeepsItsOwnPartitionLog) {
+    protocol::BrokerMetadata broker{};
+    broker.addTopic("prices");
+    broker.addTopic("trades");
+    EXPECT_EQ(broker.topics.at("prices").append({1}, 2), 0);
+    EXPECT_EQ(broker.topics.at("trades").append({2}, 1), 0);
+
+    broker.addTopic("prices");
+    EXPECT_EQ(broker.topics.size(), 2);
+    EXPECT_EQ(broker.topics.at("prices").endOffset(), 2);
+    EXPECT_EQ(broker.topics.at("trades").endOffset(), 1);
+    EXPECT_THROW(broker.addTopic("bad/name"), std::invalid_argument);
+    EXPECT_EQ(broker.topics.size(), 2);
+}
+
 TEST(Metadata, EmptyTopicArrayRequestsOnlyBrokerInformation) {
-    const protocol::BrokerMetadata broker{9092, {"prices"}};
+    protocol::BrokerMetadata broker{9092, {}};
+    broker.addTopic("prices");
     const Bytes request{0, 3, 0, 7, 0, 0, 0, 42, 0, 0, 0, 0, 0, 0, 0};
     const Bytes expected{0,    0,    0,   42,  0,   0, 0, 0,    0,    0,    0,
                          1,    0,    0,   0,   1,   0, 9, '1',  '2',  '7',  '.',
@@ -88,7 +104,9 @@ TEST(Metadata, EmptyTopicArrayRequestsOnlyBrokerInformation) {
 }
 
 TEST(Metadata, FiltersRequestedTopicsAndReportsErrorsPerTopic) {
-    const protocol::BrokerMetadata broker{9092, {"btc", "eth"}};
+    protocol::BrokerMetadata broker{9092, {}};
+    broker.addTopic("btc");
+    broker.addTopic("eth");
     const Bytes request{0, 3, 0, 7,   0, 0, 0,   1, 0, 0,   0,   0,   0,
                         3, 0, 1, 'x', 0, 1, '!', 0, 3, 'b', 't', 'c', 0};
     const auto response = protocol::handleRequest(request, broker);
@@ -119,7 +137,9 @@ TEST(Metadata, FiltersRequestedTopicsAndReportsErrorsPerTopic) {
 }
 
 TEST(Metadata, EnforcesFrameLimitWhenListingTopics) {
-    const protocol::BrokerMetadata broker{9092, {"btc", "eth"}, 100};
+    protocol::BrokerMetadata broker{9092, {}, 100};
+    broker.addTopic("btc");
+    broker.addTopic("eth");
     const Bytes request{0, 3, 0, 7, 0, 0, 0, 1, 0, 0, 0xff, 0xff, 0xff, 0xff, 0};
     EXPECT_THROW(protocol::handleRequest(request, broker), std::length_error);
 }

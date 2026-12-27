@@ -24,7 +24,7 @@ The connection and frame limits bound how much data can accumulate.
 
 The worker answers `ApiVersions` and `Metadata` requests. It lists topics
 configured at startup and returns an error for unknown topics.
-It will own the partition logs and producer state once storage is implemented.
+Each configured topic has one in-memory log for partition 0.
 
 One worker can check for retries, assign offsets and append batches without
 locking each partition. The trade-off is that a slow disk read on one topic
@@ -44,7 +44,12 @@ is retained.
 
 ## Storage and recovery
 
-Each partition stores Kafka record batches in append-only log segments.
+The in-memory log assigns offsets per record. A batch of three records
+starting at offset 0 gets offsets 0 through 2. A read from offset 1 returns
+the whole batch so the client can skip the first record. Reads leave the
+log unchanged. Restarting the broker clears it.
+
+The planned disk format stores Kafka record batches in append-only segments.
 A sparse index maps offsets to file positions. Retention removes old
 segments without renumbering the remaining records.
 
