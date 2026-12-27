@@ -51,12 +51,28 @@ std::optional<std::string_view> BinaryReader::readNullableString() {
         throw std::invalid_argument("Invalid nullable string length");
     }
 
-    const auto size = static_cast<std::size_t>(length);
-    if (size > cursor.remaining()) {
-        throw std::out_of_range("Incomplete nullable string");
+    const auto value = cursor.readStringBytes(length);
+    bytes_ = cursor.bytes_;
+    return value;
+}
+
+std::string_view BinaryReader::readCompactString() {
+    auto cursor = *this;
+    const auto length = cursor.readUnsignedVarint();
+    if (length == 0 || length - 1 > INT16_MAX) {
+        throw std::invalid_argument("Invalid compact string length");
     }
-    const auto *data = reinterpret_cast<const char *>(cursor.bytes_.data());
-    bytes_ = cursor.bytes_.subspan(size);
+    const auto value = cursor.readStringBytes(length - 1);
+    bytes_ = cursor.bytes_;
+    return value;
+}
+
+std::string_view BinaryReader::readStringBytes(std::size_t size) {
+    if (size > remaining()) {
+        throw std::out_of_range("Incomplete string");
+    }
+    const auto *data = reinterpret_cast<const char *>(bytes_.data());
+    bytes_ = bytes_.subspan(size);
     return std::string_view(data, size);
 }
 

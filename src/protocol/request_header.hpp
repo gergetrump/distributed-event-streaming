@@ -13,6 +13,8 @@ struct RequestHeader {
     std::int16_t apiVersion;
     std::int32_t correlationId;
     std::optional<std::string_view> clientId = std::nullopt;
+
+    [[nodiscard]] bool isFlexible() const;
 };
 
 RequestHeader decodeRequestHeaderPrefix(BinaryReader &reader);

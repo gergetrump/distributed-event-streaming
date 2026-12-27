@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -246,4 +247,31 @@ TEST(BinaryReader, RejectsOverflowingTaggedFieldLengthWithoutAdvancing) {
 
     EXPECT_THROW(reader.skipTaggedFields(), std::invalid_argument);
     EXPECT_EQ(reader.remaining(), sizeof(data));
+}
+
+TEST(BinaryReader, ReadsCompactStringsWithLengthPlusOne) {
+    std::vector<std::uint8_t> data{1, 0x80, 1};
+    data.insert(data.end(), 127, 'x');
+    data.push_back(42);
+    protocol::BinaryReader reader(data);
+
+    EXPECT_EQ(reader.readCompactString(), "");
+    EXPECT_EQ(reader.readCompactString(), std::string(127, 'x'));
+    EXPECT_EQ(reader.remaining(), 1);
+}
+
+TEST(BinaryReader, RejectsInvalidCompactStringsWithoutAdvancing) {
+    const std::uint8_t nullString[]{0};
+    const std::uint8_t truncated[]{3, 'a'};
+    const std::uint8_t tooLong[]{0x81, 0x80, 0x02};
+    protocol::BinaryReader nullReader(nullString);
+    protocol::BinaryReader shortReader(truncated);
+    protocol::BinaryReader longReader(tooLong);
+
+    EXPECT_THROW(nullReader.readCompactString(), std::invalid_argument);
+    EXPECT_THROW(shortReader.readCompactString(), std::out_of_range);
+    EXPECT_THROW(longReader.readCompactString(), std::invalid_argument);
+    EXPECT_EQ(nullReader.remaining(), sizeof(nullString));
+    EXPECT_EQ(shortReader.remaining(), sizeof(truncated));
+    EXPECT_EQ(longReader.remaining(), sizeof(tooLong));
 }

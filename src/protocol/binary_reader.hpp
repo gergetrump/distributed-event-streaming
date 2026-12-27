@@ -18,10 +18,12 @@ class BinaryReader {
     std::int32_t readInt32();
     std::uint32_t readUnsignedVarint();
     std::optional<std::string_view> readNullableString();
+    std::string_view readCompactString();
     void skipTaggedFields();
 
   private:
     template <typename T> T readInteger();
+    std::string_view readStringBytes(std::size_t size);
 
     std::span<const std::uint8_t> bytes_;
 };

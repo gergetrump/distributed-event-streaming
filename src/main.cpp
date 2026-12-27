@@ -1,10 +1,12 @@
 #include "network/tcp_server.hpp"
+#include "protocol/request_handler.hpp"
 
 #include <charconv>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -24,12 +26,15 @@ int main(int argc, char **argv) {
     try {
         ServerConfig config;
         bool smoke_test = false;
+        bool framed_echo = false;
         for (int i = 1; i < argc; ++i) {
             const std::string_view arg(argv[i]);
             if (arg == "--smoke-test") {
                 smoke_test = true;
             } else if (arg == "--raw-echo") {
                 config.raw_echo = true;
+            } else if (arg == "--framed-echo") {
+                framed_echo = true;
             } else if (arg == "--port" && i + 1 < argc) {
                 config.port = number(argv[++i], 0, UINT16_MAX);
             } else if (arg == "--max-frame-bytes" && i + 1 < argc) {
@@ -45,8 +50,14 @@ int main(int argc, char **argv) {
             }
         }
 
-        // Echo the request body until the Kafka request handler is available.
-        TcpServer server(config, [](TcpServer::Bytes request) { return request; });
+        if (framed_echo && config.raw_echo) {
+            throw std::invalid_argument("Choose only one echo mode");
+        }
+        TcpServer::Handler handler = protocol::handleRequest;
+        if (framed_echo || config.raw_echo) {
+            handler = [](TcpServer::Bytes request) { return request; };
+        }
+        TcpServer server(config, std::move(handler));
         std::cout << "Broker listening on 127.0.0.1:" << server.port() << std::endl;
         if (!smoke_test) {
             server.run();

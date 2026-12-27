@@ -32,6 +32,8 @@ std::int16_t firstFlexibleVersion(std::int16_t apiKey) {
 
 } // namespace
 
+bool RequestHeader::isFlexible() const { return apiVersion >= firstFlexibleVersion(apiKey); }
+
 RequestHeader decodeRequestHeaderPrefix(BinaryReader &reader) {
     constexpr auto prefixSize = 8;
     if (reader.remaining() < prefixSize) {
@@ -52,7 +54,7 @@ RequestHeader decodeRequestHeader(BinaryReader &reader) {
         throw std::invalid_argument("Negative request API version");
     }
 
-    const bool flexible = header.apiVersion >= firstFlexibleVersion(header.apiKey);
+    const bool flexible = header.isFlexible();
     header.clientId = cursor.readNullableString();
     if (flexible) {
         cursor.skipTaggedFields();

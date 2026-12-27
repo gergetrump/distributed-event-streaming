@@ -6,8 +6,8 @@ systems and low-latency event processing.
 
 ## Status
 
-The server accepts concurrent TCP connections and echoes length-prefixed
-frames. Kafka API handling and storage are still planned. See the
+The broker answers Kafka `ApiVersions` requests (v0–4) over TCP.
+Topic discovery, publishing, fetching and storage are still planned. See the
 [V1 architecture](docs/architecture.md).
 
 ## Build and test
@@ -31,16 +31,19 @@ To build only the broker, skip the Python setup and configure with
 
 ## Try it locally
 
-Run `./build/broker` in one terminal. In another, send a four-byte
-big-endian length followed by five bytes of data.
+Run `./build/broker` in one terminal. In another, send an `ApiVersions`
+v0 request with correlation ID 1.
 
 ```sh
-printf '\000\000\000\005hello' | nc -N 127.0.0.1 9092 | od -An -tx1
-# 00 00 00 05 68 65 6c 6c 6f
+echo '0000000a 0012 0000 00000001 ffff' | xxd -r -p | nc -N 127.0.0.1 9092 | xxd -p
+# 0000001000000001000000000001001200000004
 ```
 
-For plain text, start the broker with `--raw-echo` and connect with
-`nc 127.0.0.1 9092`. Press Ctrl+C in the broker terminal to stop it.
+The reply repeats the correlation ID and lists one API, `ApiVersions`
+(key 18), with versions 0 through 4.
+
+For transport tests, start the broker with `--framed-echo` for length-prefixed
+messages or `--raw-echo` for plain text.
 
 | Option | Default | Meaning |
 |---|---:|---|

@@ -13,6 +13,7 @@ add_library(protocol STATIC
     src/protocol/binary_reader.cpp
     src/protocol/binary_writer.cpp
     src/protocol/request_header.cpp
+    src/protocol/request_handler.cpp
 )
 target_include_directories(protocol PUBLIC src)
 target_compile_features(protocol PUBLIC cxx_std_23)
@@ -42,6 +43,7 @@ if(BUILD_TESTING)
         tests/unit/protocol/binary_reader_test.cpp
         tests/unit/protocol/binary_writer_test.cpp
         tests/unit/protocol/request_header_test.cpp
+        tests/unit/protocol/request_handler_test.cpp
     )
     target_link_libraries(broker_tests PRIVATE protocol GTest::gtest_main)
 

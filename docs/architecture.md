@@ -22,8 +22,8 @@ When all worker slots are busy, a connection can hold one complete request
 while it waits. A slow reader holds its reply but frees the worker slot.
 The connection and frame limits bound how much data can accumulate.
 
-The worker currently echoes each request. It will own the partition logs
-and producer state once storage is implemented.
+The worker decodes Kafka request headers and answers `ApiVersions`.
+It will own the partition logs and producer state once storage is implemented.
 
 One worker can check for retries, assign offsets and append batches without
 locking each partition. The trade-off is that a slow disk read on one topic
