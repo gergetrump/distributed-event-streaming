@@ -3,7 +3,8 @@
 #include "binary_reader.hpp"
 
 #include <cstdint>
-#include <stdexcept>
+#include <optional>
+#include <string_view>
 
 namespace protocol {
 
@@ -11,19 +12,12 @@ struct RequestHeader {
     std::int16_t apiKey;
     std::int16_t apiVersion;
     std::int32_t correlationId;
+    std::optional<std::string_view> clientId = std::nullopt;
 };
 
-inline RequestHeader decodeRequestHeaderPrefix(BinaryReader &reader) {
-    constexpr auto prefixSize = 8;
-    if (reader.remaining() < prefixSize) {
-        throw std::out_of_range("Incomplete request header prefix");
-    }
+RequestHeader decodeRequestHeaderPrefix(BinaryReader &reader);
 
-    return RequestHeader{
-        .apiKey = reader.readInt16(),
-        .apiVersion = reader.readInt16(),
-        .correlationId = reader.readInt32(),
-    };
-}
+// The client ID borrows the request buffer. Failed reads leave the reader unchanged.
+RequestHeader decodeRequestHeader(BinaryReader &reader);
 
 } // namespace protocol

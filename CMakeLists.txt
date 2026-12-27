@@ -12,6 +12,7 @@ find_package(Threads REQUIRED)
 add_library(protocol STATIC
     src/protocol/binary_reader.cpp
     src/protocol/binary_writer.cpp
+    src/protocol/request_header.cpp
 )
 target_include_directories(protocol PUBLIC src)
 target_compile_features(protocol PUBLIC cxx_std_23)
