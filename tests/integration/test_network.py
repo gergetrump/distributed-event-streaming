@@ -104,9 +104,9 @@ def test_api_versions_on_one_connection():
         flexible = struct.pack(">hhih", 18, 3, 42, 3) + b"app\x00\x04app\x041.0\x00"
         client.sendall(frame(classic) + frame(flexible))
 
-        v0 = struct.pack(">ihi12h", 41, 0, 4, 0, 7, 7, 1, 4, 4, 3, 7, 7, 18, 0, 4)
-        v3 = struct.pack(">ihB", 42, 0, 5)
-        for key, low, high in [(0, 7, 7), (1, 4, 4), (3, 7, 7), (18, 0, 4)]:
+        v0 = struct.pack(">ihi15h", 41, 0, 5, 0, 7, 7, 1, 4, 4, 2, 2, 2, 3, 7, 7, 18, 0, 4)
+        v3 = struct.pack(">ihB", 42, 0, 6)
+        for key, low, high in [(0, 7, 7), (1, 4, 4), (2, 2, 2), (3, 7, 7), (18, 0, 4)]:
             v3 += struct.pack(">hhhB", key, low, high, 0)
         v3 += struct.pack(">iB", 0, 0)
         expect_bytes(client, frame(v0) + frame(v3))
@@ -118,7 +118,7 @@ def test_malformed_request_only_disconnects_its_sender():
         assert malformed.recv(1) == b""
 
         healthy.sendall(frame(struct.pack(">hhih", 18, 0, 2, -1)))
-        expect_bytes(healthy, frame(struct.pack(">ihi12h", 2, 0, 4, 0, 7, 7, 1, 4, 4, 3, 7, 7, 18, 0, 4)))
+        expect_bytes(healthy, frame(struct.pack(">ihi15h", 2, 0, 5, 0, 7, 7, 1, 4, 4, 2, 2, 2, 3, 7, 7, 18, 0, 4)))
 
 
 def test_metadata_advertises_bound_port_and_partition_leader():
@@ -273,3 +273,22 @@ def test_fetch_shares_byte_budget_across_topics():
             reply += struct.pack(">h6siihqqii", 6, name, 1, 0, 0, 2, 2, -1, len(records))
             reply += records
         expect_bytes(client, frame(reply))
+
+
+def test_list_offsets_reports_errors_per_partition():
+    with broker("--topic", "prices", "--topic", "trades") as connect, connect() as client:
+        client.sendall(produce_request(1))
+        expect_bytes(client, produce_response(1, 0))
+
+        header = struct.pack(">hhihiBi", 2, 2, 42, -1, -1, 1, 3)
+        missing = struct.pack(">h3siiq", 3, b"btc", 1, 0, -2)
+        trades = struct.pack(">h6siiq", 6, b"trades", 1, 0, 1700000000000)
+        prices = struct.pack(">h6siiqiq", 6, b"prices", 2, 1, -2, 0, -1)
+        client.sendall(frame(header + missing + trades + prices))
+
+        response = struct.pack(">iii", 42, 0, 3)
+        response += struct.pack(">h3siihqq", 3, b"btc", 1, 0, 3, -1, -1)
+        response += struct.pack(">h6siihqq", 6, b"trades", 1, 0, 42, -1, -1)
+        response += struct.pack(">h6siihqq", 6, b"prices", 2, 1, 3, -1, -1)
+        response += struct.pack(">ihqq", 0, 0, -1, 2)
+        expect_bytes(client, frame(response))

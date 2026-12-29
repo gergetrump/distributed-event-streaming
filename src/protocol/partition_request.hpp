@@ -15,8 +15,7 @@ template <typename Partition> struct TopicRequest {
     std::vector<Partition> partitions;
 };
 
-// Both Produce v7 and Fetch v4 group partitions by topic. Parse the entire
-// frame before any writes and never allocate based on an unchecked count.
+// Parse the entire frame before any writes and never allocate based on an unchecked count.
 template <typename Partition>
 std::vector<TopicRequest<Partition>> readTopics(BinaryReader &reader) {
     std::vector<TopicRequest<Partition>> topics;
@@ -42,8 +41,7 @@ std::vector<TopicRequest<Partition>> readTopics(BinaryReader &reader) {
     return topics;
 }
 
-// Both responses have 12 fixed bytes, a string and count per topic, and
-// 30 bytes per partition, excluding the records returned by Fetch.
+// Produce v7 and Fetch v4 use 30 bytes per partition before any records.
 inline constexpr std::size_t responseOverhead = 12;
 inline constexpr std::size_t topicOverhead = 6;
 inline constexpr std::size_t partitionOverhead = 30;
@@ -51,10 +49,11 @@ inline constexpr std::size_t singlePartitionOverhead =
     responseOverhead + topicOverhead + partitionOverhead;
 
 template <typename Partition>
-std::size_t responseSize(const std::vector<TopicRequest<Partition>> &topics) {
+std::size_t responseSize(const std::vector<TopicRequest<Partition>> &topics,
+                         std::size_t bytesPerPartition = partitionOverhead) {
     std::size_t size = responseOverhead;
     for (const auto &topic : topics) {
-        size += topicOverhead + topic.name.size() + partitionOverhead * topic.partitions.size();
+        size += topicOverhead + topic.name.size() + bytesPerPartition * topic.partitions.size();
     }
     return size;
 }

@@ -7,8 +7,9 @@ systems and low-latency event processing.
 ## Status
 
 Kafka clients can publish, read and replay records on one broker.
-The broker supports `ApiVersions` (v0–4), `Metadata` (v7), `Produce` (v7)
-and basic `Fetch` (v4). Acknowledged records survive a broker process crash.
+The broker supports `ApiVersions` (v0–4), `Metadata` (v7), `Produce` (v7),
+basic `Fetch` (v4) and `ListOffsets` (v2, earliest and latest only).
+Acknowledged records survive a broker process crash.
 See the [V1 architecture](docs/architecture.md).
 
 ## Build and test
@@ -68,8 +69,11 @@ even if it exceeds the limit. For example, `--segment-bytes 1048576
 Remaining offsets stay unchanged. Fetching an expired offset returns
 `OFFSET_OUT_OF_RANGE`.
 
+With `kcat`, use `-o beginning` to replay from the first retained record or
+`-o end` to wait for new records. Both work after old segments expire.
+
 Use uncompressed, non-idempotent producers. Consumers must select the
-partition and starting offset explicitly and disable automatic commits.
+partition explicitly and disable automatic commits.
 Fetch returns immediately, even when no records are available.
 
 For transport tests, start the broker with `--framed-echo` for length-prefixed

@@ -41,6 +41,7 @@ target_compile_options(storage PRIVATE -Wall -Wextra -Wpedantic)
 
 add_library(protocol STATIC
     src/protocol/fetch.cpp
+    src/protocol/list_offsets.cpp
     src/protocol/metadata.cpp
     src/protocol/produce.cpp
     src/protocol/request_header.cpp

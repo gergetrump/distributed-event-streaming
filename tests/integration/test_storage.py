@@ -6,7 +6,7 @@ import subprocess
 import pytest
 
 from helpers import (
-    BROKER, PRICES, broker, expect_bytes, fetch_request, fetch_response,
+    BROKER, PRICES, broker, expect_bytes, fetch_request, fetch_response, frame,
     produce_request, produce_response,
 )
 
@@ -327,3 +327,27 @@ def test_invalid_retention_limit_does_not_open_the_log(tmp_path, value):
 
 def test_retention_accepts_limits_over_four_gibibytes(tmp_path):
     assert start_once(tmp_path, "--retention-bytes", str(5 * 1024**3)).returncode == 0
+
+
+def test_list_offsets_tracks_retention_and_restart(tmp_path):
+    options = ("--topic", "prices", "--data-dir", tmp_path,
+               "--segment-bytes", str(len(PRICES)), "--retention-bytes", str(len(PRICES)))
+
+    def check_offsets(client, earliest, latest):
+        for correlation, selector, offset in [(3, -2, earliest), (4, -1, latest)]:
+            header = struct.pack(">hhih", 2, 2, correlation, -1)
+            body = struct.pack(">iBih6siiq", -1, 0, 1, 6, b"prices", 1, 0, selector)
+            client.sendall(frame(header + body))
+            response = struct.pack(">iiih6siihqq", correlation, 0, 1, 6, b"prices", 1, 0, 0, -1, offset)
+            expect_bytes(client, frame(response))
+
+    with broker(*options) as connect, connect() as client:
+        check_offsets(client, 0, 0)
+        client.sendall(produce_request(1) + produce_request(2))
+        expect_bytes(client, produce_response(1, 0) + produce_response(2, 2, start=2))
+        check_offsets(client, 2, 4)
+
+    with broker(*options) as connect, connect() as client:
+        check_offsets(client, 2, 4)
+        client.sendall(fetch_request(5, 2) + fetch_request(6, 4))
+        expect_bytes(client, fetch_response(5, 4, SECOND) + fetch_response(6, 4))

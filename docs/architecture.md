@@ -21,7 +21,7 @@ When all worker slots are busy, a connection can hold one complete request
 while it waits. A slow reader holds its reply but frees the worker slot.
 The connection and frame limits bound how much data can accumulate.
 
-The worker answers `ApiVersions`, `Metadata`, `Produce` and `Fetch` requests.
+The worker handles `ApiVersions`, `Metadata`, `Produce`, `Fetch` and `ListOffsets`.
 Each topic configured at startup has one partition log for partition 0.
 
 One worker can check for retries, assign offsets and append batches without
@@ -88,8 +88,12 @@ earlier file expired or was removed manually.
 
 Retention runs independently of readers. Produce v7 reports the current
 start offset on success. Fetch v4 returns `OFFSET_OUT_OF_RANGE` for expired
-offsets and an empty result at the end of the log. Clients still need to
-supply a valid position explicitly until the broker supports `ListOffsets`.
+offsets and an empty result at the end of the log.
+
+Consumers can use `ListOffsets` v2 to find the first retained offset
+(earliest, `-2`) or the next append position (latest, `-1`). If the log
+holds offsets 4 through 7, these return 4 and 8. The broker reads both
+positions from the partition log. Timestamp queries return `INVALID_REQUEST`.
 
 ## Kafka compatibility
 
