@@ -26,6 +26,8 @@ class LogSegment {
     void seal() noexcept { file_.reset(); }
 
     [[nodiscard]] std::int64_t endOffset() const noexcept { return endOffset_; }
+    [[nodiscard]] std::uint64_t sizeBytes() const noexcept { return fileSize_; }
+    [[nodiscard]] const std::filesystem::path &path() const noexcept { return path_; }
     [[nodiscard]] bool shouldRoll(std::size_t batchBytes, std::size_t limit) const noexcept;
     void append(std::span<const std::uint8_t> bytes, std::int32_t recordCount);
 

@@ -54,11 +54,19 @@ second record. The next price gets offset 2.
 Each partition stores batches in segment files named after their first offset,
 such as `data/prices-0/00000000000000000000.log`. The broker starts a new file
 before the next batch would exceed `--segment-bytes`. A larger batch gets its
-own file. Older segments stay available for replay.
+own file.
 
 On restart, the broker removes an incomplete final batch from the newest
-segment. Detected corruption stops startup. There is no automatic retention
-limit yet, and a power loss can still erase acknowledged records.
+segment. Detected corruption stops startup. A power loss can still erase
+acknowledged records.
+
+Retention is off by default. Setting `--retention-bytes` **permanently deletes
+old segments** on startup and after writes, even if a consumer is behind.
+The limit applies separately to each partition. The active segment stays
+even if it exceeds the limit. For example, `--segment-bytes 1048576
+--retention-bytes 10485760` targets 10 MiB per partition with 1 MiB segments.
+Remaining offsets stay unchanged. Fetching an expired offset returns
+`OFFSET_OUT_OF_RANGE`.
 
 Use uncompressed, non-idempotent producers. Consumers must select the
 partition and starting offset explicitly and disable automatic commits.
@@ -75,6 +83,7 @@ messages or `--raw-echo` for plain text.
 | `--max-connections` | 128 | Maximum active clients |
 | `--max-frame-bytes` | 1048576 | Maximum payload size |
 | `--segment-bytes` | 134217728 | Target file size per segment (128 MiB) |
+| `--retention-bytes` | Unlimited | Positive byte limit per partition. Removes oldest sealed segments first. |
 | `--index-interval-bytes` | 4096 | Minimum bytes between indexed batch starts. Larger values save memory but increase scanning. |
 | `--queue-depth` | 32 | Maximum requests submitted to the worker at once |
 | `--timeout-ms` | 30000 | Deadline per header read, body read or write |

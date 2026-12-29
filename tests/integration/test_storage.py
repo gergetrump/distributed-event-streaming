@@ -252,3 +252,78 @@ def test_sparse_index_rebuild_after_interrupted_append(tmp_path):
         expect_bytes(client, produce_response(6, 10))
         client.sendall(fetch_request(7, 11))
         expect_bytes(client, fetch_response(7, 12, struct.pack(">q", 10) + PRICES[8:]))
+
+
+def test_retention_expires_offsets_independently_per_partition(tmp_path):
+    options = ("--topic", "prices", "--topic", "trades", "--data-dir", tmp_path,
+               "--segment-bytes", "100", "--retention-bytes", "186")
+    with broker(*options, kill_on_exit=True) as connect, connect() as writer, connect() as reader:
+        writer.sendall(produce_request(1, topic=b"trades"))
+        expect_bytes(writer, produce_response(1, 0, topic=b"trades"))
+        writer.sendall(produce_request(2) + produce_request(3))
+        expect_bytes(writer, produce_response(2, 0) + produce_response(3, 2))
+        reader.sendall(fetch_request(4, 0))
+        expect_bytes(reader, fetch_response(4, 4, PRICES + SECOND))
+
+        writer.sendall(produce_request(5))
+        expect_bytes(writer, produce_response(5, 4, start=2))
+        reader.sendall(fetch_request(6, 1) + fetch_request(7, 2))
+        expect_bytes(reader, fetch_response(6, 6, error=1) + fetch_response(7, 6, SECOND + THIRD))
+
+    assert (tmp_path / "trades-0" / "00000000000000000000.log").read_bytes() == PRICES
+    with broker(*options) as connect, connect() as client:
+        client.sendall(fetch_request(8, 0) + fetch_request(9, 6))
+        expect_bytes(client, fetch_response(8, 6, error=1) + fetch_response(9, 6))
+        client.sendall(produce_request(10))
+        expect_bytes(client, produce_response(10, 6, start=4))
+
+
+def test_failed_cleanup_retries_without_failing_the_append(tmp_path):
+    options = ("--topic", "prices", "--data-dir", tmp_path, "--segment-bytes", "100",
+               "--retention-bytes", "100")
+    with broker(*options) as connect, connect() as client:
+        client.sendall(produce_request(1))
+        expect_bytes(client, produce_response(1, 0))
+
+        # A directory at the old path makes unlink fail even when tests run as root.
+        first = tmp_path / "prices-0" / "00000000000000000000.log"
+        saved = first.rename(first.with_suffix(".saved"))
+        first.mkdir()
+        client.sendall(produce_request(2))
+        expect_bytes(client, produce_response(2, 2, start=0))
+        first.rmdir()
+        saved.rename(first)
+        client.sendall(fetch_request(3, 0))
+        expect_bytes(client, fetch_response(3, 4, PRICES + SECOND))
+
+        client.sendall(produce_request(4))
+        expect_bytes(client, produce_response(4, 4, start=4))
+        assert not first.exists()
+
+
+def test_retention_checks_the_entire_partition_before_deleting(tmp_path):
+    directory = tmp_path / "prices-0"
+    directory.mkdir()
+    segments = {
+        directory / "00000000000000000002.log": SECOND,
+        directory / "00000000000000000004.log": THIRD,
+        directory / "00000000000000000006.log": struct.pack(">q", 6) + PRICES[8:-1] + b"\x01",
+    }
+    for path, data in segments.items():
+        path.write_bytes(data)
+
+    result = start_once(tmp_path, "--retention-bytes", "1")
+    assert result.returncode == 1
+    assert "checksum" in result.stderr
+    for path, data in segments.items():
+        assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "3GB", "18446744073709551616"])
+def test_invalid_retention_limit_does_not_open_the_log(tmp_path, value):
+    assert start_once(tmp_path, "--retention-bytes", value).returncode == 1
+    assert not (tmp_path / "prices-0").exists()
+
+
+def test_retention_accepts_limits_over_four_gibibytes(tmp_path):
+    assert start_once(tmp_path, "--retention-bytes", str(5 * 1024**3)).returncode == 0

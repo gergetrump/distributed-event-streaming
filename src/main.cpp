@@ -3,6 +3,7 @@
 
 #include <charconv>
 #include <csignal>
+#include <cstdint>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -12,8 +13,8 @@
 
 namespace {
 
-unsigned number(std::string_view text, unsigned min, unsigned max) {
-    unsigned value{};
+std::uint64_t number(std::string_view text, std::uint64_t min, std::uint64_t max) {
+    std::uint64_t value{};
     const auto end = text.data() + text.size();
     const auto [ptr, ec] = std::from_chars(text.data(), end, value);
     if (ec != std::errc{} || ptr != end || value < min || value > max) {
@@ -52,9 +53,11 @@ int main(int argc, char **argv) {
             } else if (arg == "--max-frame-bytes" && i + 1 < argc) {
                 config.max_frame_bytes = number(argv[++i], 1, INT32_MAX);
             } else if (arg == "--segment-bytes" && i + 1 < argc) {
-                broker.segmentBytes = number(argv[++i], 1, INT32_MAX);
+                broker.logConfig.segmentBytes = number(argv[++i], 1, INT32_MAX);
+            } else if (arg == "--retention-bytes" && i + 1 < argc) {
+                broker.logConfig.retentionBytes = number(argv[++i], 1, UINT64_MAX);
             } else if (arg == "--index-interval-bytes" && i + 1 < argc) {
-                broker.indexIntervalBytes = number(argv[++i], 1, INT32_MAX);
+                broker.logConfig.indexIntervalBytes = number(argv[++i], 1, INT32_MAX);
             } else if (arg == "--max-connections" && i + 1 < argc) {
                 config.max_connections = number(argv[++i], 1, INT32_MAX);
             } else if (arg == "--queue-depth" && i + 1 < argc) {

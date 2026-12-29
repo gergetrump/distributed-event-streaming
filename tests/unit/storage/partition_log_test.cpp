@@ -303,3 +303,74 @@ TEST(PartitionLog, PreservesBatchesAcrossReadBufferBoundaries) {
     ASSERT_EQ(last.size(), 1);
     EXPECT_EQ(last[0].baseOffset, 83);
 }
+
+TEST(PartitionLog, RetentionRemovesOldestSegmentsWithoutRenumbering) {
+    TempDir dir;
+    PartitionLog log(dir.path, {.segmentBytes = 100, .retentionBytes = 186});
+    log.append(prices, 2);
+    log.append(prices, 2);
+    EXPECT_EQ(log.startOffset(), 0);
+    EXPECT_EQ(log.append(prices, 2), 4);
+
+    EXPECT_FALSE(std::filesystem::exists(dir.path / "00000000000000000000.log"));
+    EXPECT_EQ(log.startOffset(), 2);
+    EXPECT_EQ(log.endOffset(), 6);
+    EXPECT_THROW((void)log.read(1, 100), std::out_of_range);
+    const auto kept = log.read(2, 1024);
+    ASSERT_EQ(kept.size(), 2);
+    EXPECT_EQ(kept.front().baseOffset, 2);
+    EXPECT_EQ(kept.back().baseOffset, 4);
+    EXPECT_TRUE(log.read(6, 100).empty());
+}
+
+TEST(PartitionLog, RetentionPreservesOffsetsAcrossRestartEvenWhenDisabledLater) {
+    TempDir dir;
+    {
+        PartitionLog log(dir.path, {.segmentBytes = 100, .retentionBytes = 1});
+        log.append(prices, 2);
+        log.append(tombstone, 1);
+        ASSERT_EQ(log.startOffset(), 2);
+        ASSERT_EQ(log.read(2, 1024).size(), 1);
+    }
+    PartitionLog reopened(dir.path);
+    EXPECT_EQ(reopened.startOffset(), 2);
+    EXPECT_THROW((void)reopened.read(0, 1024), std::out_of_range);
+    EXPECT_EQ(reopened.append(prices, 2), 3);
+    EXPECT_EQ(reopened.read(2, 1024).size(), 2);
+}
+
+TEST(PartitionLog, LowerLimitOnRestartRemovesMultipleSegmentsAndKeepsTheActiveOne) {
+    TempDir dir;
+    {
+        PartitionLog log(dir.path, {.segmentBytes = 100});
+        for (int i = 0; i < 4; ++i) {
+            log.append(prices, 2);
+        }
+    }
+
+    PartitionLog log(dir.path, {.retentionBytes = 100});
+    EXPECT_EQ(log.startOffset(), 6);
+    EXPECT_EQ(log.endOffset(), 8);
+    EXPECT_FALSE(std::filesystem::exists(dir.path / "00000000000000000004.log"));
+    EXPECT_EQ(log.append(prices, 2), 8);
+    EXPECT_EQ(log.startOffset(), 6);
+    EXPECT_EQ(log.read(6, 1024).size(), 2);
+}
+
+TEST(PartitionLog, RejectsZeroRetentionBeforeOpeningTheLog) {
+    TempDir dir;
+    EXPECT_THROW(PartitionLog(dir.path, {.retentionBytes = 0}), std::invalid_argument);
+    EXPECT_TRUE(std::filesystem::is_empty(dir.path));
+}
+
+TEST(PartitionLog, RetentionChecksAppendsBetweenRolls) {
+    TempDir dir;
+    PartitionLog log(dir.path, {.segmentBytes = 186, .retentionBytes = 279});
+    for (int i = 0; i < 3; ++i) {
+        log.append(prices, 2);
+    }
+    EXPECT_EQ(log.startOffset(), 0);
+    EXPECT_EQ(log.append(prices, 2), 6);
+    EXPECT_EQ(log.startOffset(), 4);
+    EXPECT_EQ(log.read(5, 1024).size(), 2);
+}

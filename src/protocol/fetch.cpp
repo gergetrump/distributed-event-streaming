@@ -36,7 +36,7 @@ void writePartition(BinaryWriter &writer, const storage::PartitionLog *log,
     std::size_t size = 0;
     if (!log) {
         error = unknownTopicOrPartition;
-    } else if (partition.offset < 0 || partition.offset > end) {
+    } else if (partition.offset < log->startOffset() || partition.offset > end) {
         error = offsetOutOfRange;
     } else if (partition.maxBytes < 0) {
         error = invalidRequest;

@@ -2,22 +2,25 @@
 #include "protocol/binary_writer.hpp"
 
 #include <sys/file.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
+#include <cstdio>
 #include <format>
 #include <stdexcept>
 #include <system_error>
 
 namespace storage {
 
-PartitionLog::PartitionLog(const std::filesystem::path &directory, std::size_t maxBatchBytes,
-                           std::int64_t baseOffset, std::size_t segmentBytes,
-                           std::size_t indexIntervalBytes)
-    : startOffset_(baseOffset), maxBatchBytes_(maxBatchBytes), directory_(directory),
-      segmentBytes_(segmentBytes), indexIntervalBytes_(indexIntervalBytes) {
-    if (segmentBytes == 0) {
+PartitionLog::PartitionLog(const std::filesystem::path &directory, LogConfig config)
+    : startOffset_(config.baseOffset), directory_(directory), config_(config) {
+    if (config.segmentBytes == 0) {
         throw std::invalid_argument("Segment size must be positive");
+    }
+    if (config.retentionBytes == 0) {
+        throw std::invalid_argument("Retention size must be positive");
     }
     std::filesystem::create_directories(directory_);
     directoryLock_.emplace(directory_, O_RDONLY | O_DIRECTORY);
@@ -32,30 +35,55 @@ PartitionLog::PartitionLog(const std::filesystem::path &directory, std::size_t m
     }
     std::ranges::sort(paths);
     if (paths.empty()) {
-        createSegment(baseOffset);
+        createSegment(startOffset_);
+        return;
     }
-    auto next = baseOffset;
+
+    const auto first = paths.front().stem().string();
+    const auto [end, error] =
+        std::from_chars(first.data(), first.data() + first.size(), startOffset_);
+    if (error != std::errc{} || end != first.data() + first.size() ||
+        startOffset_ < config.baseOffset) {
+        throw std::runtime_error("Invalid first segment offset: " + paths.front().string());
+    }
+    auto next = startOffset_;
     for (const auto &path : paths) {
         if (path.filename() != std::format("{:020}.log", next)) {
             throw std::runtime_error("Unexpected segment offset: " + path.string());
         }
         const auto mode =
             path == paths.back() ? LogSegment::Mode::Active : LogSegment::Mode::Sealed;
-        segments_.emplace_back(path, next, maxBatchBytes_, mode, indexIntervalBytes_);
+        segments_.emplace_back(path, next, config.maxBatchBytes, mode, config.indexIntervalBytes);
+        totalBytes_ += segments_.back().sizeBytes();
         next = endOffset();
     }
+    applyRetention();
 }
 
 void PartitionLog::createSegment(std::int64_t offset) {
     const auto path = directory_ / std::format("{:020}.log", offset);
-    segments_.emplace_back(path, offset, maxBatchBytes_, LogSegment::Mode::Create,
-                           indexIntervalBytes_);
+    segments_.emplace_back(path, offset, config_.maxBatchBytes, LogSegment::Mode::Create,
+                           config_.indexIntervalBytes);
+}
+
+void PartitionLog::applyRetention() {
+    while (totalBytes_ > config_.retentionBytes && segments_.size() > 1) {
+        const auto &oldest = segments_.front();
+        if (::unlink(oldest.path().c_str()) != 0) {
+            // Retry on the next append without reporting an accepted write as failed.
+            std::perror(oldest.path().c_str());
+            return;
+        }
+        totalBytes_ -= oldest.sizeBytes();
+        startOffset_ = oldest.endOffset();
+        segments_.pop_front();
+    }
 }
 
 std::int64_t PartitionLog::endOffset() const noexcept { return segments_.back().endOffset(); }
 
 std::int64_t PartitionLog::append(std::span<const std::uint8_t> bytes, std::int32_t recordCount) {
-    if (bytes.size() > maxBatchBytes_) {
+    if (bytes.size() > config_.maxBatchBytes) {
         throw std::length_error("Batch exceeds the partition size limit");
     }
     if (bytes.size() < 16 || recordCount <= 0) {
@@ -73,11 +101,13 @@ std::int64_t PartitionLog::append(std::span<const std::uint8_t> bytes, std::int3
     stored.writeInt32(0);
     stored.writeBytes(bytes.subspan(16));
     auto &active = segments_.back();
-    if (active.shouldRoll(bytes.size(), segmentBytes_)) {
+    if (active.shouldRoll(bytes.size(), config_.segmentBytes)) {
         createSegment(offset);
         active.seal();
     }
     segments_.back().append(stored.data(), recordCount);
+    totalBytes_ += bytes.size();
+    applyRetention();
     return offset;
 }
 

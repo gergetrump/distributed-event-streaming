@@ -73,7 +73,23 @@ headers until it finds the right batch. A larger interval saves index memory
 at the cost of more scanning. Changing the interval on restart leaves the
 log files unchanged.
 
-Size-based retention is planned.
+## Size-based retention
+
+By default the broker keeps all segments. With `--retention-bytes` set, it
+counts the bytes in each partition's log files after recovery and after
+each successful append. While over the limit it deletes the oldest sealed
+segment and drops its index. The active segment always stays. A failed
+deletion leaves the start offset unchanged and cleanup retries on the next
+append or restart.
+
+The first remaining filename gives the start offset on restart. The broker
+checks for gaps between remaining segments but cannot tell whether an
+earlier file expired or was removed manually.
+
+Retention runs independently of readers. Produce v7 reports the current
+start offset on success. Fetch v4 returns `OFFSET_OUT_OF_RANGE` for expired
+offsets and an empty result at the end of the log. Clients still need to
+supply a valid position explicitly until the broker supports `ListOffsets`.
 
 ## Kafka compatibility
 

@@ -36,6 +36,7 @@ struct ProducePartition {
 struct ProduceResult {
     std::int16_t error;
     std::int64_t offset = -1;
+    std::int64_t startOffset = -1;
 };
 
 ProduceResult append(BrokerMetadata &broker, std::string_view name,
@@ -67,7 +68,8 @@ ProduceResult append(BrokerMetadata &broker, std::string_view name,
         return {unknownProducerId};
     }
     try {
-        return {0, topic->second.append(partition.records, batch.recordCount)};
+        const auto offset = topic->second.append(partition.records, batch.recordCount);
+        return {0, offset, topic->second.startOffset()};
     } catch (const std::system_error &) {
         return {storageError};
     }
@@ -104,8 +106,8 @@ bool handleProduce(BinaryReader &reader, BinaryWriter &writer, BrokerMetadata &b
                 writer.writeInt32(partition.index);
                 writer.writeInt16(result.error);
                 writer.writeInt64(result.offset);
-                writer.writeInt64(-1);                    // producer timestamps
-                writer.writeInt64(result.error ? -1 : 0); // log start offset
+                writer.writeInt64(-1); // producer timestamps
+                writer.writeInt64(result.startOffset);
             }
         }
     }

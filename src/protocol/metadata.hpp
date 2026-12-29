@@ -22,8 +22,7 @@ struct BrokerMetadata {
     std::map<std::string, storage::PartitionLog, std::less<>> topics;
     std::size_t maxFrameBytes = INT32_MAX;
     std::filesystem::path dataDir = "data";
-    std::size_t segmentBytes = storage::defaultSegmentBytes;
-    std::size_t indexIntervalBytes = storage::defaultIndexIntervalBytes;
+    storage::LogConfig logConfig{};
 
     void addTopic(std::string_view name);
 };

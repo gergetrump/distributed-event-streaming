@@ -7,15 +7,25 @@
 
 namespace storage {
 
-inline constexpr std::size_t defaultSegmentBytes = 128 * 1024 * 1024;
-inline constexpr std::size_t defaultIndexIntervalBytes = 4096;
+struct LogConfig {
+    std::size_t maxBatchBytes = INT32_MAX;
+    std::int64_t baseOffset = 0;
+    std::size_t segmentBytes = 128 * 1024 * 1024;
+    std::size_t indexIntervalBytes = 4096;
+    std::uint64_t retentionBytes = UINT64_MAX;
+};
 
 class PartitionLog {
   public:
-    explicit PartitionLog(const std::filesystem::path &directory,
-                          std::size_t maxBatchBytes = INT32_MAX, std::int64_t baseOffset = 0,
-                          std::size_t segmentBytes = defaultSegmentBytes,
-                          std::size_t indexIntervalBytes = defaultIndexIntervalBytes);
+    explicit PartitionLog(const std::filesystem::path &directory, LogConfig config = {});
+    explicit PartitionLog(const std::filesystem::path &directory, std::size_t maxBatchBytes,
+                          std::int64_t baseOffset = 0,
+                          std::size_t segmentBytes = LogConfig{}.segmentBytes,
+                          std::size_t indexIntervalBytes = LogConfig{}.indexIntervalBytes)
+        : PartitionLog(directory,
+                       LogConfig{maxBatchBytes, baseOffset, segmentBytes, indexIntervalBytes}) {}
+
+    [[nodiscard]] std::int64_t startOffset() const noexcept { return startOffset_; }
     [[nodiscard]] std::int64_t endOffset() const noexcept;
 
     // The caller supplies a validated Kafka v2 batch and its record count.
@@ -26,12 +36,12 @@ class PartitionLog {
 
   private:
     void createSegment(std::int64_t offset);
+    void applyRetention();
 
     std::int64_t startOffset_;
-    std::size_t maxBatchBytes_;
+    std::uint64_t totalBytes_ = 0;
     std::filesystem::path directory_;
-    std::size_t segmentBytes_;
-    std::size_t indexIntervalBytes_;
+    LogConfig config_;
     std::optional<FileDescriptor> directoryLock_;
     std::deque<LogSegment> segments_;
 };

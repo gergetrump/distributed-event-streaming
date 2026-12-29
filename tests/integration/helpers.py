@@ -64,14 +64,14 @@ def produce_request(correlation, batch=PRICES, acks=1, topic=b"prices", partitio
     return frame(header + body + produce_topic(topic, batch, partition))
 
 
-def produce_result(topic, offset, error=0, partition=0):
+def produce_result(topic, offset, error=0, partition=0, start=0):
     name = struct.pack(">h", len(topic)) + topic
-    return name + struct.pack(">iihqqq", 1, partition, error, offset, -1, -1 if error else 0)
+    return name + struct.pack(">iihqqq", 1, partition, error, offset, -1, -1 if error else start)
 
 
-def produce_response(correlation, offset, error=0, topic=b"prices", partition=0):
+def produce_response(correlation, offset, error=0, topic=b"prices", partition=0, start=0):
     header = struct.pack(">ii", correlation, 1)
-    return frame(header + produce_result(topic, offset, error, partition) + bytes(4))
+    return frame(header + produce_result(topic, offset, error, partition, start) + bytes(4))
 
 
 def fetch_request(correlation, offset, budget=1024, partition=0):
