@@ -3,7 +3,7 @@
 #include "record_batch.hpp"
 
 #include <stdexcept>
-#include <utility>
+#include <system_error>
 
 namespace protocol {
 namespace {
@@ -14,6 +14,7 @@ constexpr std::int16_t messageTooLarge = 10;
 constexpr std::int16_t invalidTopic = 17;
 constexpr std::int16_t invalidAcks = 21;
 constexpr std::int16_t invalidRequest = 42;
+constexpr std::int16_t storageError = 56;
 constexpr std::int16_t unknownProducerId = 59;
 constexpr std::int16_t unsupportedCompression = 76;
 
@@ -65,14 +66,11 @@ ProduceResult append(BrokerMetadata &broker, std::string_view name,
     if (batch.producerId != -1) {
         return {unknownProducerId};
     }
-    auto &log = topic->second;
-    // The base offset and leader epoch precede the CRC-protected portion of a v2 batch.
-    BinaryWriter stored;
-    stored.writeInt64(log.endOffset());
-    stored.writeInt32(partition.records.size() - 12);
-    stored.writeInt32(0);
-    stored.writeBytes(partition.records.subspan(16));
-    return {0, log.append(std::move(stored).takeBytes(), batch.recordCount)};
+    try {
+        return {0, topic->second.append(partition.records, batch.recordCount)};
+    } catch (const std::system_error &) {
+        return {storageError};
+    }
 }
 
 } // namespace

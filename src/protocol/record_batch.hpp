@@ -19,8 +19,9 @@ struct RecordBatch {
     std::int32_t recordCount;
 };
 
-// Validates one uncompressed v2 producer batch without copying its records.
+// Producers send base offset zero. Stored batches must match the next log offset.
 // Throws std::invalid_argument for malformed or unsupported input.
-[[nodiscard]] RecordBatch decodeRecordBatch(std::span<const std::uint8_t> bytes);
+[[nodiscard]] RecordBatch decodeRecordBatch(std::span<const std::uint8_t> bytes,
+                                            std::int64_t expectedOffset = 0);
 
 } // namespace protocol

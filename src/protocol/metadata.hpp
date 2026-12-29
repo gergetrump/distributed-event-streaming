@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <string>
@@ -20,6 +21,7 @@ struct BrokerMetadata {
     std::uint16_t port;
     std::map<std::string, storage::PartitionLog, std::less<>> topics;
     std::size_t maxFrameBytes = INT32_MAX;
+    std::filesystem::path dataDir = "data";
 
     void addTopic(std::string_view name);
 };

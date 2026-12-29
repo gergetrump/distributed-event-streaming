@@ -21,22 +21,32 @@ block()
     FetchContent_MakeAvailable(crc32c)
 endblock()
 
-add_library(storage STATIC src/storage/partition_log.cpp)
+add_library(codec STATIC
+    src/protocol/binary_reader.cpp
+    src/protocol/binary_writer.cpp
+    src/protocol/record_batch.cpp
+)
+target_link_libraries(codec PRIVATE crc32c)
+target_compile_features(codec PUBLIC cxx_std_23)
+target_compile_options(codec PRIVATE -Wall -Wextra -Wpedantic)
+
+add_library(storage STATIC
+    src/storage/log_segment.cpp
+    src/storage/partition_log.cpp
+)
 target_include_directories(storage PUBLIC src)
+target_link_libraries(storage PRIVATE codec)
 target_compile_features(storage PUBLIC cxx_std_23)
 target_compile_options(storage PRIVATE -Wall -Wextra -Wpedantic)
 
 add_library(protocol STATIC
-    src/protocol/binary_reader.cpp
-    src/protocol/binary_writer.cpp
     src/protocol/fetch.cpp
     src/protocol/metadata.cpp
     src/protocol/produce.cpp
-    src/protocol/record_batch.cpp
     src/protocol/request_header.cpp
     src/protocol/request_handler.cpp
 )
-target_link_libraries(protocol PUBLIC storage PRIVATE crc32c)
+target_link_libraries(protocol PUBLIC storage codec)
 target_compile_features(protocol PUBLIC cxx_std_23)
 target_compile_options(protocol PRIVATE -Wall -Wextra -Wpedantic)
 

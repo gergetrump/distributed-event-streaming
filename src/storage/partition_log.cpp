@@ -1,54 +1,44 @@
 #include "partition_log.hpp"
+#include "protocol/binary_writer.hpp"
 
-#include <algorithm>
 #include <stdexcept>
-#include <utility>
 
 namespace storage {
 
-std::int64_t PartitionLog::endOffset() const noexcept {
-    if (batches_.empty()) {
-        return 0;
-    }
-    const auto &last = batches_.back();
-    return last.baseOffset + last.recordCount;
-}
+PartitionLog::PartitionLog(const std::filesystem::path &directory, std::size_t maxBatchBytes,
+                           std::int64_t baseOffset)
+    : startOffset_(baseOffset), maxBatchBytes_(maxBatchBytes),
+      segment_(directory, baseOffset, maxBatchBytes) {}
 
-std::int64_t PartitionLog::append(std::vector<std::uint8_t> bytes, std::int32_t recordCount) {
-    if (bytes.empty() || recordCount <= 0) {
+std::int64_t PartitionLog::endOffset() const noexcept { return segment_.endOffset(); }
+
+std::int64_t PartitionLog::append(std::span<const std::uint8_t> bytes, std::int32_t recordCount) {
+    if (bytes.size() > maxBatchBytes_) {
+        throw std::length_error("Batch exceeds the partition size limit");
+    }
+    if (bytes.size() < 16 || recordCount <= 0) {
         throw std::invalid_argument("A batch must contain at least one record");
     }
-    const auto baseOffset = endOffset();
-    if (baseOffset > INT64_MAX - recordCount) {
+    const auto offset = endOffset();
+    if (offset > INT64_MAX - recordCount) {
         throw std::overflow_error("Partition offset overflow");
     }
-    batches_.push_back({baseOffset, recordCount, std::move(bytes)});
-    return baseOffset;
+
+    // The base offset and leader epoch precede the CRC-protected portion of a v2 batch.
+    protocol::BinaryWriter stored;
+    stored.writeInt64(offset);
+    stored.writeInt32(bytes.size() - 12);
+    stored.writeInt32(0);
+    stored.writeBytes(bytes.subspan(16));
+    segment_.append(stored.data(), recordCount);
+    return offset;
 }
 
-std::span<const StoredBatch> PartitionLog::read(std::int64_t offset, std::size_t maxBytes) const {
-    const auto end = endOffset();
-    if (offset < 0 || offset > end) {
+std::vector<StoredBatch> PartitionLog::read(std::int64_t offset, std::size_t maxBytes) const {
+    if (offset < startOffset_ || offset > endOffset()) {
         throw std::out_of_range("Offset outside the partition log");
     }
-    if (offset == end || maxBytes == 0) {
-        return {};
-    }
-
-    const auto first = std::ranges::partition_point(batches_, [offset](const StoredBatch &batch) {
-        return batch.baseOffset + batch.recordCount <= offset;
-    });
-
-    // Kafka allows the first batch to exceed the budget so a reader can make progress.
-    if (first->bytes.size() > maxBytes) {
-        return {first, 1};
-    }
-    auto last = first;
-    while (last != batches_.end() && last->bytes.size() <= maxBytes) {
-        maxBytes -= last->bytes.size();
-        ++last;
-    }
-    return {first, last};
+    return segment_.read(offset, maxBytes);
 }
 
 } // namespace storage

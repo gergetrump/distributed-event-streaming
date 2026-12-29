@@ -1,8 +1,7 @@
 # V1 architecture
 
-V1 is a proposed single-node broker in C++23 with one partition per topic.
-Clients using `librdkafka` can publish, fetch and replay records in memory.
-The diagram shows the planned disk-backed broker.
+The broker runs on one node with one partition per topic.
+Clients using `librdkafka` can publish, fetch and replay records across restarts.
 
 ```text
 Producer ──┐
@@ -23,7 +22,7 @@ while it waits. A slow reader holds its reply but frees the worker slot.
 The connection and frame limits bound how much data can accumulate.
 
 The worker answers `ApiVersions`, `Metadata`, `Produce` and `Fetch` requests.
-Each topic configured at startup has one in-memory log for partition 0.
+Each topic configured at startup has one log file for partition 0.
 
 One worker can check for retries, assign offsets and append batches without
 locking each partition. The trade-off is that a slow disk read on one topic
@@ -32,8 +31,9 @@ can delay writes to another.
 ## Following a record
 
 The broker validates the batch, assigns its first offset and appends it to
-the log. With one broker, `acks=1` and `acks=all` both acknowledge the
-in-memory append. With `acks=0` the broker sends no reply. A retry can
+the log. With one broker, `acks=1` and `acks=all` both acknowledge a batch
+once the OS accepts the full write. A power loss can still erase it.
+With `acks=0` the broker sends no reply. A retry can
 produce duplicates until producer idempotency is implemented.
 
 A consumer that processes offset `42` requests `43` next. It can replay
@@ -46,19 +46,20 @@ The record batch decoder checks the CRC32C checksum, record boundaries,
 offsets and timestamps. It accepts uncompressed, non-transactional v2
 producer batches and leaves keys and values in their original byte format.
 
-The in-memory log assigns offsets per record. A batch of three records
+`PartitionLog` assigns offsets per record. A batch of three records
 starting at offset 0 gets offsets 0 through 2. A read from offset 1 returns
-the whole batch so the client can skip the first record. Reads leave the
-log unchanged. Restarting the broker clears it.
+the whole batch so the client can skip the first record.
 
-The planned disk format stores Kafka record batches in append-only segments.
-A sparse index maps offsets to file positions. Retention removes old
-segments without renumbering the remaining records.
+Each partition owns one `LogSegment`. Its file contains consecutive Kafka v2
+batches. The filename is the first offset padded to 20 digits. A file lock
+prevents two brokers from writing to the same segment.
 
-With persistence, the broker will acknowledge a batch once the OS accepts the full write.
-On restart, it discards an incomplete final batch and restores producer
-state and committed offsets. This covers broker process crashes. A power
-loss can still erase acknowledged writes.
+Startup scans each configured log, validates the batches and rebuilds an
+in-memory index of offsets, file positions, sizes and record counts. Fetch
+reads the selected batches from disk. Startup fails if a batch is incomplete,
+corrupt or larger than the configured frame limit. The file stays unchanged.
+
+Crash recovery, segment rolling, sparse indexes and retention are planned.
 
 ## Kafka compatibility
 

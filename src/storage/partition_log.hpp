@@ -1,31 +1,25 @@
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
-#include <span>
-#include <vector>
+#include "log_segment.hpp"
 
 namespace storage {
 
-struct StoredBatch {
-    std::int64_t baseOffset;
-    std::int32_t recordCount;
-    std::vector<std::uint8_t> bytes;
-};
-
 class PartitionLog {
   public:
+    explicit PartitionLog(const std::filesystem::path &directory,
+                          std::size_t maxBatchBytes = INT32_MAX, std::int64_t baseOffset = 0);
     [[nodiscard]] std::int64_t endOffset() const noexcept;
 
-    // The caller supplies the encoded batch and its validated record count.
-    std::int64_t append(std::vector<std::uint8_t> bytes, std::int32_t recordCount);
+    // The caller supplies a validated Kafka v2 batch and its record count.
+    std::int64_t append(std::span<const std::uint8_t> bytes, std::int32_t recordCount);
 
-    // The view starts with the batch containing offset and expires on the next append.
-    [[nodiscard]] std::span<const StoredBatch> read(std::int64_t offset,
-                                                    std::size_t maxBytes) const;
+    // Return whole batches, starting with the batch containing offset.
+    [[nodiscard]] std::vector<StoredBatch> read(std::int64_t offset, std::size_t maxBytes) const;
 
   private:
-    std::vector<StoredBatch> batches_;
+    std::int64_t startOffset_;
+    std::size_t maxBatchBytes_;
+    LogSegment segment_;
 };
 
 } // namespace storage

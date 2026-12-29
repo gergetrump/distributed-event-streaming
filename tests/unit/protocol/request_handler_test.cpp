@@ -1,3 +1,5 @@
+#include "../batches.hpp"
+#include "../temp_dir.hpp"
 #include "protocol/request_handler.hpp"
 
 #include <gtest/gtest.h>
@@ -85,11 +87,13 @@ TEST(RequestHandler, RejectsUnimplementedApis) {
 }
 
 TEST(Metadata, EachConfiguredTopicKeepsItsOwnPartitionLog) {
+    TempDir dir;
     protocol::BrokerMetadata broker{};
+    broker.dataDir = dir.path;
     broker.addTopic("prices");
     broker.addTopic("trades");
-    EXPECT_EQ(broker.topics.at("prices").append({1}, 2), 0);
-    EXPECT_EQ(broker.topics.at("trades").append({2}, 1), 0);
+    EXPECT_EQ(broker.topics.at("prices").append(samples::prices, 2), 0);
+    EXPECT_EQ(broker.topics.at("trades").append(samples::tombstone, 1), 0);
 
     broker.addTopic("prices");
     EXPECT_EQ(broker.topics.size(), 2);
@@ -100,7 +104,9 @@ TEST(Metadata, EachConfiguredTopicKeepsItsOwnPartitionLog) {
 }
 
 TEST(Metadata, EmptyTopicArrayRequestsOnlyBrokerInformation) {
+    TempDir dir;
     protocol::BrokerMetadata broker{9092, {}};
+    broker.dataDir = dir.path;
     broker.addTopic("prices");
     const Bytes request{0, 3, 0, 7, 0, 0, 0, 42, 0, 0, 0, 0, 0, 0, 0};
     const Bytes expected{0,    0,    0,   42,  0,   0, 0, 0,    0,    0,    0,
@@ -111,7 +117,9 @@ TEST(Metadata, EmptyTopicArrayRequestsOnlyBrokerInformation) {
 }
 
 TEST(Metadata, FiltersRequestedTopicsAndReportsErrorsPerTopic) {
+    TempDir dir;
     protocol::BrokerMetadata broker{9092, {}};
+    broker.dataDir = dir.path;
     broker.addTopic("btc");
     broker.addTopic("eth");
     const Bytes request{0, 3, 0, 7,   0, 0, 0,   1, 0, 0,   0,   0,   0,
@@ -144,7 +152,9 @@ TEST(Metadata, FiltersRequestedTopicsAndReportsErrorsPerTopic) {
 }
 
 TEST(Metadata, EnforcesFrameLimitWhenListingTopics) {
+    TempDir dir;
     protocol::BrokerMetadata broker{9092, {}, 100};
+    broker.dataDir = dir.path;
     broker.addTopic("btc");
     broker.addTopic("eth");
     const Bytes request{0, 3, 0, 7, 0, 0, 0, 1, 0, 0, 0xff, 0xff, 0xff, 0xff, 0};

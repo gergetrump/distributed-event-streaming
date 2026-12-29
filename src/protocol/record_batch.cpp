@@ -57,9 +57,10 @@ std::int64_t readRecord(BinaryReader &reader, std::int32_t index, std::int64_t b
     return baseTimestamp + delta;
 }
 
-RecordBatch readHeader(BinaryReader &reader, std::span<const std::uint8_t> bytes) {
-    if (reader.readInt64() != 0) {
-        throw std::invalid_argument("Expected producer base offset zero");
+RecordBatch readHeader(BinaryReader &reader, std::span<const std::uint8_t> bytes,
+                       std::int64_t expectedOffset) {
+    if (reader.readInt64() != expectedOffset) {
+        throw std::invalid_argument("Unexpected batch base offset");
     }
     const auto length = reader.readInt32();
     if (length < 0 || static_cast<std::size_t>(length) != reader.remaining()) {
@@ -110,10 +111,10 @@ RecordBatch readHeader(BinaryReader &reader, std::span<const std::uint8_t> bytes
 
 } // namespace
 
-RecordBatch decodeRecordBatch(std::span<const std::uint8_t> bytes) {
+RecordBatch decodeRecordBatch(std::span<const std::uint8_t> bytes, std::int64_t expectedOffset) {
     try {
         BinaryReader reader(bytes);
-        const auto batch = readHeader(reader, bytes);
+        const auto batch = readHeader(reader, bytes, expectedOffset);
         auto maxTimestamp = batch.baseTimestamp;
         for (std::int32_t i = 0; i < batch.recordCount; ++i) {
             maxTimestamp = std::max(maxTimestamp, readRecord(reader, i, batch.baseTimestamp));

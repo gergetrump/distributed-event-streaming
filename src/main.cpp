@@ -2,11 +2,13 @@
 #include "protocol/request_handler.hpp"
 
 #include <charconv>
+#include <csignal>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -24,8 +26,10 @@ unsigned number(std::string_view text, unsigned min, unsigned max) {
 
 int main(int argc, char **argv) {
     try {
+        std::signal(SIGXFSZ, SIG_IGN); // Report file size limits as write errors.
         ServerConfig config;
         protocol::BrokerMetadata broker{};
+        std::vector<std::string_view> topics;
         bool smoke_test = false;
         bool framed_echo = false;
         for (int i = 1; i < argc; ++i) {
@@ -37,7 +41,12 @@ int main(int argc, char **argv) {
             } else if (arg == "--framed-echo") {
                 framed_echo = true;
             } else if (arg == "--topic" && i + 1 < argc) {
-                broker.addTopic(argv[++i]);
+                topics.emplace_back(argv[++i]);
+            } else if (arg == "--data-dir" && i + 1 < argc) {
+                broker.dataDir = argv[++i];
+                if (broker.dataDir.empty()) {
+                    throw std::invalid_argument("Empty data directory");
+                }
             } else if (arg == "--port" && i + 1 < argc) {
                 config.port = number(argv[++i], 0, UINT16_MAX);
             } else if (arg == "--max-frame-bytes" && i + 1 < argc) {
@@ -56,6 +65,10 @@ int main(int argc, char **argv) {
         if (framed_echo && config.raw_echo) {
             throw std::invalid_argument("Choose only one echo mode");
         }
+        broker.maxFrameBytes = config.max_frame_bytes;
+        for (auto topic : topics) {
+            broker.addTopic(topic);
+        }
         TcpServer::Handler handler = [&broker](const TcpServer::Bytes &request) {
             return protocol::handleRequest(request, broker);
         };
@@ -64,7 +77,6 @@ int main(int argc, char **argv) {
         }
         TcpServer server(config, std::move(handler));
         broker.port = server.port();
-        broker.maxFrameBytes = config.max_frame_bytes;
         std::cout << "Broker listening on 127.0.0.1:" << broker.port << std::endl;
         if (!smoke_test) {
             server.run();

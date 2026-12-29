@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <vector>
 
 namespace protocol {
 namespace {
@@ -31,7 +32,7 @@ void writePartition(BinaryWriter &writer, const storage::PartitionLog *log,
                     const FetchPartition &partition, FetchBudget &budget) {
     std::int16_t error = 0;
     const auto end = log ? log->endOffset() : -1;
-    std::span<const storage::StoredBatch> batches;
+    std::vector<storage::StoredBatch> batches;
     std::size_t size = 0;
     if (!log) {
         error = unknownTopicOrPartition;

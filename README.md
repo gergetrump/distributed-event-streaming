@@ -8,7 +8,7 @@ systems and low-latency event processing.
 
 Kafka clients can publish, read and replay records on one broker.
 The broker supports `ApiVersions` (v0–4), `Metadata` (v7), `Produce` (v7)
-and basic `Fetch` (v4). Records live in memory and disappear on restart.
+and basic `Fetch` (v4). Records survive a clean restart.
 See the [V1 architecture](docs/architecture.md).
 
 ## Build and test
@@ -32,10 +32,10 @@ To build only the broker, skip the Python setup and configure with
 
 ## Try it locally
 
-Start the broker with two topics. Each has one partition (0) led by broker 1.
+Start with an empty data directory. Each topic has one partition (0) led by broker 1.
 
 ```sh
-./build/broker --topic prices --topic trades
+./build/broker --topic prices --topic trades --data-dir ./data
 ```
 
 In another terminal, use `kcat` to publish two prices and read them back.
@@ -47,8 +47,13 @@ kcat -b 127.0.0.1:9092 -t prices -p 0 -C -o 0 -c 2 -f '%o %s\n'
 # 1 65010
 ```
 
-Run the consumer again to replay both records. Use `-o 1 -c 1` to read
-only the second record.
+Stop the broker with Ctrl+C and restart it with the same command. Run the
+consumer again to replay both records. Use `-o 1 -c 1` to read only the
+second record. The next price gets offset 2.
+
+Each partition uses one file, such as `data/prices-0/00000000000000000000.log`.
+Files grow until the disk fills. A damaged or incomplete batch stops startup.
+Automatic repair, retention and power-loss durability are still out of scope.
 
 Use uncompressed, non-idempotent producers. Consumers must select the
 partition and starting offset explicitly and disable automatic commits.
@@ -61,6 +66,7 @@ messages or `--raw-echo` for plain text.
 |---|---:|---|
 | `--port` | 9092 | Loopback port. Use 0 to choose a free port. |
 | `--topic` | None | Topic to advertise at startup. Repeat for more topics. |
+| `--data-dir` | `./data` | Root directory for partition logs. |
 | `--max-connections` | 128 | Maximum active clients |
 | `--max-frame-bytes` | 1048576 | Maximum payload size |
 | `--queue-depth` | 32 | Maximum requests submitted to the worker at once |
