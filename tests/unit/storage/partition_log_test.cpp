@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <stdexcept>
 
 using samples::prices;
@@ -133,4 +134,31 @@ TEST(PartitionLog, RejectsBatchesThatWouldExceedTheReopenLimit) {
     }
     const PartitionLog reopened(dir.path, tombstone.size());
     EXPECT_EQ(reopened.endOffset(), 1);
+}
+
+TEST(PartitionLog, RecoversAtEveryCutInTheLastBatch) {
+    TempDir dir;
+    const auto path = dir.path / "00000000000000000000.log";
+    {
+        PartitionLog log(dir.path);
+        log.append(tombstone, 1);
+        log.append(prices, 2);
+    }
+
+    const auto validSize = std::filesystem::file_size(path);
+    for (std::size_t cut = 1; cut < prices.size(); ++cut) {
+        SCOPED_TRACE(cut);
+        {
+            PartitionLog log(dir.path);
+            ASSERT_EQ(log.append(prices, 2), 3);
+        }
+        std::filesystem::resize_file(path, validSize + cut);
+        PartitionLog recovered(dir.path);
+        ASSERT_EQ(std::filesystem::file_size(path), validSize);
+        ASSERT_EQ(recovered.endOffset(), 3);
+        const auto batches = recovered.read(0, 1024);
+        ASSERT_EQ(batches.size(), 2);
+        EXPECT_EQ(batches[0].bytes, tombstone);
+        EXPECT_EQ(batches[1].baseOffset, 1);
+    }
 }

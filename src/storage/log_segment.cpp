@@ -1,5 +1,6 @@
 #include "log_segment.hpp"
 #include "protocol/binary_reader.hpp"
+#include "protocol/binary_writer.hpp"
 #include "protocol/record_batch.hpp"
 
 #include <fcntl.h>
@@ -71,22 +72,42 @@ void LogSegment::rebuildIndex(std::size_t maxBatchBytes) {
     }
     std::vector<std::uint8_t> bytes;
     while (fileSize_ < status.st_size) {
-        std::array<std::uint8_t, 16> prefix;
-        readFully(fd_, fileSize_, prefix);
+        const auto remaining = static_cast<std::size_t>(status.st_size - fileSize_);
+        // Zero padding gives a lower bound for a partial length and preserves a zero epoch.
+        std::array<std::uint8_t, 16> prefix{};
+        readFully(fd_, fileSize_, std::span(prefix).first(std::min(remaining, prefix.size())));
+        if (remaining < 8) {
+            protocol::BinaryWriter expected;
+            expected.writeInt64(endOffset_);
+            if (!std::ranges::equal(std::span(prefix).first(remaining),
+                                    expected.data().first(remaining))) {
+                throw std::runtime_error("Invalid partial base offset");
+            }
+            break;
+        }
         protocol::BinaryReader reader(prefix);
         const auto offset = reader.readInt64();
         const auto length = reader.readInt32();
         const auto epoch = reader.readInt32();
-        if (offset != endOffset_ || length < 4 || epoch != 0) {
+        // A v2 batch needs its 61-byte header and at least one 7-byte record.
+        constexpr std::size_t minBatchSize = 61 + 7;
+        if (offset != endOffset_ || length < 0 || epoch != 0) {
             throw std::runtime_error("Invalid stored batch header");
         }
         const auto size = 12 + static_cast<std::size_t>(length);
-        if (size > static_cast<std::size_t>(status.st_size - fileSize_) || size > maxBatchBytes) {
-            throw std::runtime_error("Incomplete or oversized stored batch");
+        if (size > maxBatchBytes || (remaining >= 12 && size < minBatchSize)) {
+            throw std::runtime_error("Invalid stored batch size");
         }
-        bytes.resize(size);
+        if (remaining < prefix.size()) {
+            break;
+        }
+        bytes.resize(std::min(size, remaining));
         std::ranges::copy(prefix, bytes.begin());
         readFully(fd_, fileSize_ + prefix.size(), std::span(bytes).subspan(prefix.size()));
+        if (size > remaining) {
+            protocol::validateIncompleteBatch(bytes, size);
+            break;
+        }
         const auto batch = protocol::decodeRecordBatch(bytes, endOffset_);
         if (endOffset_ > INT64_MAX - batch.recordCount) {
             throw std::overflow_error("Partition offset overflow");
@@ -94,6 +115,9 @@ void LogSegment::rebuildIndex(std::size_t maxBatchBytes) {
         index_.push_back({endOffset_, batch.recordCount, fileSize_, size});
         fileSize_ += size;
         endOffset_ += batch.recordCount;
+    }
+    if (fileSize_ < status.st_size && ::ftruncate(fd_, fileSize_) != 0) {
+        throw std::system_error(errno, std::generic_category(), "truncate incomplete batch");
     }
 }
 

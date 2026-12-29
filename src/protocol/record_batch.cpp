@@ -19,12 +19,17 @@ void skipNullableBytes(BinaryReader &reader) {
     }
 }
 
-std::int64_t readRecord(BinaryReader &reader, std::int32_t index, std::int64_t baseTimestamp) {
+std::size_t readRecordLength(BinaryReader &reader) {
     const auto length = reader.readVarint();
-    if (length < 0) {
-        throw std::invalid_argument("Negative record length");
+    if (length < 6) {
+        throw std::invalid_argument("Invalid record length");
     }
-    BinaryReader record(reader.readBytes(length));
+    return length;
+}
+
+std::int64_t readRecord(std::span<const std::uint8_t> bytes, std::int32_t index,
+                        std::int64_t baseTimestamp) {
+    BinaryReader record(bytes);
     if (record.readByte() != 0) {
         throw std::invalid_argument("Unsupported record attributes");
     }
@@ -57,8 +62,8 @@ std::int64_t readRecord(BinaryReader &reader, std::int32_t index, std::int64_t b
     return baseTimestamp + delta;
 }
 
-RecordBatch readHeader(BinaryReader &reader, std::span<const std::uint8_t> bytes,
-                       std::int64_t expectedOffset) {
+void checkHeader(BinaryReader &reader, std::span<const std::uint8_t> bytes,
+                 std::int64_t expectedOffset) {
     if (reader.readInt64() != expectedOffset) {
         throw std::invalid_argument("Unexpected batch base offset");
     }
@@ -76,6 +81,9 @@ RecordBatch readHeader(BinaryReader &reader, std::span<const std::uint8_t> bytes
     if (crc32c::Crc32c(covered.data(), covered.size()) != expectedCrc) {
         throw std::invalid_argument("Record batch checksum mismatch");
     }
+}
+
+RecordBatch readMetadata(BinaryReader &reader) {
     const auto attributes = reader.readInt16();
     if ((attributes & 0x07) != 0) {
         throw UnsupportedCompression("Compressed record batches are unsupported");
@@ -111,13 +119,63 @@ RecordBatch readHeader(BinaryReader &reader, std::span<const std::uint8_t> bytes
 
 } // namespace
 
+void validateIncompleteBatch(std::span<const std::uint8_t> bytes, std::size_t declaredSize) {
+    if (bytes.size() >= declaredSize) {
+        throw std::invalid_argument("Expected an incomplete batch");
+    }
+    const auto missing = declaredSize - bytes.size();
+    BinaryReader reader(bytes);
+    RecordBatch batch{};
+    try {
+        reader.readBytes(16); // The segment checked the offset, size and leader epoch.
+        if (reader.readByte() != 2) {
+            throw std::invalid_argument("Expected record batch format v2");
+        }
+        reader.readInt32(); // The checksum requires the full batch.
+        batch = readMetadata(reader);
+    } catch (const std::out_of_range &) {
+        return;
+    }
+
+    // The size field is outside the checksum. An inflated size can hide a complete batch.
+    constexpr std::size_t minRecordBytes = 7; // Length prefix and six one-byte fields.
+    if (static_cast<std::size_t>(batch.recordCount) >
+        (reader.remaining() + missing) / minRecordBytes) {
+        throw std::invalid_argument("Too many records for declared batch size");
+    }
+    for (std::int32_t i = 0; i < batch.recordCount; ++i) {
+        std::size_t length;
+        try {
+            length = readRecordLength(reader);
+        } catch (const std::out_of_range &) {
+            return;
+        }
+        const auto available = reader.remaining() + missing;
+        const auto following = static_cast<std::size_t>(batch.recordCount - i - 1);
+        if (length > available || (available - length) / minRecordBytes < following ||
+            (following == 0 && length != available)) {
+            throw std::invalid_argument("Record length conflicts with batch size");
+        }
+        if (length > reader.remaining()) {
+            return;
+        }
+        try {
+            readRecord(reader.readBytes(length), i, batch.baseTimestamp);
+        } catch (const std::out_of_range &) {
+            throw std::invalid_argument("Malformed record in incomplete batch");
+        }
+    }
+}
+
 RecordBatch decodeRecordBatch(std::span<const std::uint8_t> bytes, std::int64_t expectedOffset) {
     try {
         BinaryReader reader(bytes);
-        const auto batch = readHeader(reader, bytes, expectedOffset);
+        checkHeader(reader, bytes, expectedOffset);
+        const auto batch = readMetadata(reader);
         auto maxTimestamp = batch.baseTimestamp;
         for (std::int32_t i = 0; i < batch.recordCount; ++i) {
-            maxTimestamp = std::max(maxTimestamp, readRecord(reader, i, batch.baseTimestamp));
+            const auto record = reader.readBytes(readRecordLength(reader));
+            maxTimestamp = std::max(maxTimestamp, readRecord(record, i, batch.baseTimestamp));
         }
         if (reader.remaining() != 0 || maxTimestamp != batch.maxTimestamp) {
             throw std::invalid_argument("Records do not match batch header");

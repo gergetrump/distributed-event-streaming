@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <stdexcept>
@@ -23,5 +24,8 @@ struct RecordBatch {
 // Throws std::invalid_argument for malformed or unsupported input.
 [[nodiscard]] RecordBatch decodeRecordBatch(std::span<const std::uint8_t> bytes,
                                             std::int64_t expectedOffset = 0);
+
+// Check the available fields before dropping a batch that extends past EOF.
+void validateIncompleteBatch(std::span<const std::uint8_t> bytes, std::size_t declaredSize);
 
 } // namespace protocol

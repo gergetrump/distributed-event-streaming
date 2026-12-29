@@ -8,7 +8,7 @@ systems and low-latency event processing.
 
 Kafka clients can publish, read and replay records on one broker.
 The broker supports `ApiVersions` (v0–4), `Metadata` (v7), `Produce` (v7)
-and basic `Fetch` (v4). Records survive a clean restart.
+and basic `Fetch` (v4). Acknowledged records survive a broker process crash.
 See the [V1 architecture](docs/architecture.md).
 
 ## Build and test
@@ -52,8 +52,9 @@ consumer again to replay both records. Use `-o 1 -c 1` to read only the
 second record. The next price gets offset 2.
 
 Each partition uses one file, such as `data/prices-0/00000000000000000000.log`.
-Files grow until the disk fills. A damaged or incomplete batch stops startup.
-Automatic repair, retention and power-loss durability are still out of scope.
+On restart, the broker removes an incomplete final batch. Detected corruption
+stops startup. Files grow without a retention limit, and a power loss can
+still erase acknowledged records.
 
 Use uncompressed, non-idempotent producers. Consumers must select the
 partition and starting offset explicitly and disable automatic commits.

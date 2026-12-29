@@ -1,4 +1,5 @@
 import os
+import signal
 import socket
 import struct
 import subprocess
@@ -12,7 +13,7 @@ BROKER = Path(os.environ.get("BROKER_EXECUTABLE", DEFAULT_BROKER)).resolve()
 
 
 @contextmanager
-def broker(*options):
+def broker(*options, kill_on_exit=False):
     with TemporaryDirectory() as workdir, subprocess.Popen(
         [BROKER, "--port", "0", *options], cwd=workdir, stdout=subprocess.PIPE, text=True
     ) as process:
@@ -20,8 +21,12 @@ def broker(*options):
             address = process.stdout.readline().strip()
             port = int(address.split(":")[-1])
             yield lambda: socket.create_connection(("127.0.0.1", port), timeout=3)
-            process.terminate()
-            assert process.wait(timeout=3) == 0
+            if kill_on_exit:
+                process.kill()
+                assert process.wait(timeout=3) == -signal.SIGKILL
+            else:
+                process.terminate()
+                assert process.wait(timeout=3) == 0
         finally:
             if process.poll() is None:
                 process.kill()

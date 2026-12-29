@@ -56,10 +56,14 @@ prevents two brokers from writing to the same segment.
 
 Startup scans each configured log, validates the batches and rebuilds an
 in-memory index of offsets, file positions, sizes and record counts. Fetch
-reads the selected batches from disk. Startup fails if a batch is incomplete,
-corrupt or larger than the configured frame limit. The file stays unchanged.
+reads the selected batches from disk.
 
-Crash recovery, segment rolling, sparse indexes and retention are planned.
+If a write stopped partway through the final batch, the broker checks the
+available bytes and truncates the file to the last complete batch. The next
+append uses the first unused offset. A checksum failure, invalid batch or
+batch over the configured frame limit stops startup and leaves that file unchanged.
+
+Segment rolling, sparse indexes and retention are planned.
 
 ## Kafka compatibility
 
