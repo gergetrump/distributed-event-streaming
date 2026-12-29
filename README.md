@@ -75,6 +75,7 @@ messages or `--raw-echo` for plain text.
 | `--max-connections` | 128 | Maximum active clients |
 | `--max-frame-bytes` | 1048576 | Maximum payload size |
 | `--segment-bytes` | 134217728 | Target file size per segment (128 MiB) |
+| `--index-interval-bytes` | 4096 | Minimum bytes between indexed batch starts. Larger values save memory but increase scanning. |
 | `--queue-depth` | 32 | Maximum requests submitted to the worker at once |
 | `--timeout-ms` | 30000 | Deadline per header read, body read or write |
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "file_descriptor.hpp"
+#include "offset_index.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -21,7 +22,7 @@ class LogSegment {
   public:
     enum class Mode { Create, Active, Sealed };
     LogSegment(const std::filesystem::path &path, std::int64_t baseOffset,
-               std::size_t maxBatchBytes, Mode mode);
+               std::size_t maxBatchBytes, Mode mode, std::size_t indexIntervalBytes);
     void seal() noexcept { file_.reset(); }
 
     [[nodiscard]] std::int64_t endOffset() const noexcept { return endOffset_; }
@@ -33,21 +34,15 @@ class LogSegment {
                                        std::vector<StoredBatch> &result) const;
 
   private:
-    struct Entry {
-        std::int64_t baseOffset;
-        std::int32_t recordCount;
-        std::int64_t position;
-        std::size_t size;
-    };
-
-    void rebuildIndex(std::size_t maxBatchBytes, Mode mode);
+    void rebuildIndex(Mode mode);
 
     std::filesystem::path path_;
     std::optional<FileDescriptor> file_;
     std::int64_t endOffset_;
     std::int64_t fileSize_ = 0;
     bool writable_ = true;
-    std::vector<Entry> index_;
+    std::size_t maxBatchBytes_;
+    OffsetIndex index_;
 };
 
 } // namespace storage

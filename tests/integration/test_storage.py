@@ -167,6 +167,8 @@ def test_roll_and_recover_across_segments(tmp_path):
 
     with broker(*options) as connect, connect() as client:
         assert last.read_bytes() == b""
+        client.sendall(fetch_request(8, 0))
+        expect_bytes(client, fetch_response(8, 4, PRICES + SECOND))
         client.sendall(produce_request(3))
         expect_bytes(client, produce_response(3, 4))
         client.sendall(fetch_request(4, 1))
@@ -230,3 +232,23 @@ def test_failed_roll_preserves_offset_and_existing_files(tmp_path):
         expect_bytes(client, produce_response(3, 2))
         client.sendall(fetch_request(4, 0))
         expect_bytes(client, fetch_response(4, 4, PRICES + SECOND))
+
+
+def test_sparse_index_rebuild_after_interrupted_append(tmp_path):
+    options = ("--topic", "prices", "--data-dir", tmp_path, "--index-interval-bytes", "186")
+    with broker(*options, kill_on_exit=True) as connect, connect() as client:
+        for i in range(5):
+            client.sendall(produce_request(i))
+            expect_bytes(client, produce_response(i, 2 * i))
+
+    segment = tmp_path / "prices-0" / "00000000000000000000.log"
+    with segment.open("ab") as file:
+        file.write(struct.pack(">q", 10) + PRICES[8:-1])
+
+    with broker(*options) as connect, connect() as client:
+        client.sendall(fetch_request(5, 3, budget=186))
+        expect_bytes(client, fetch_response(5, 10, SECOND + THIRD))
+        client.sendall(produce_request(6))
+        expect_bytes(client, produce_response(6, 10))
+        client.sendall(fetch_request(7, 11))
+        expect_bytes(client, fetch_response(7, 12, struct.pack(">q", 10) + PRICES[8:]))

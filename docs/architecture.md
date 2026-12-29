@@ -65,7 +65,15 @@ have an interrupted write. The broker removes an incomplete final batch
 there and resumes at the first unused offset. Gaps, corruption, incomplete
 older segments and batches over the frame limit stop startup.
 
-Sparse indexes and retention are planned.
+Each segment indexes its first batch, then the next batch starting at least
+`--index-interval-bytes` after the last indexed position (4 KiB by default).
+Each entry holds a base offset and a file position. Fetch binary searches
+for the closest entry at or below the requested offset, then scans batch
+headers until it finds the right batch. A larger interval saves index memory
+at the cost of more scanning. Changing the interval on restart leaves the
+log files unchanged.
+
+Size-based retention is planned.
 
 ## Kafka compatibility
 

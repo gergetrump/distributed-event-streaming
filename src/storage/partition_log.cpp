@@ -12,9 +12,10 @@
 namespace storage {
 
 PartitionLog::PartitionLog(const std::filesystem::path &directory, std::size_t maxBatchBytes,
-                           std::int64_t baseOffset, std::size_t segmentBytes)
+                           std::int64_t baseOffset, std::size_t segmentBytes,
+                           std::size_t indexIntervalBytes)
     : startOffset_(baseOffset), maxBatchBytes_(maxBatchBytes), directory_(directory),
-      segmentBytes_(segmentBytes) {
+      segmentBytes_(segmentBytes), indexIntervalBytes_(indexIntervalBytes) {
     if (segmentBytes == 0) {
         throw std::invalid_argument("Segment size must be positive");
     }
@@ -40,14 +41,15 @@ PartitionLog::PartitionLog(const std::filesystem::path &directory, std::size_t m
         }
         const auto mode =
             path == paths.back() ? LogSegment::Mode::Active : LogSegment::Mode::Sealed;
-        segments_.emplace_back(path, next, maxBatchBytes_, mode);
+        segments_.emplace_back(path, next, maxBatchBytes_, mode, indexIntervalBytes_);
         next = endOffset();
     }
 }
 
 void PartitionLog::createSegment(std::int64_t offset) {
     const auto path = directory_ / std::format("{:020}.log", offset);
-    segments_.emplace_back(path, offset, maxBatchBytes_, LogSegment::Mode::Create);
+    segments_.emplace_back(path, offset, maxBatchBytes_, LogSegment::Mode::Create,
+                           indexIntervalBytes_);
 }
 
 std::int64_t PartitionLog::endOffset() const noexcept { return segments_.back().endOffset(); }

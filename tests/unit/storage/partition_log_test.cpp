@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <stdexcept>
 
 using samples::prices;
@@ -229,4 +230,76 @@ TEST(PartitionLog, ReopensSegmentsAndContinuesInTheLastOne) {
 TEST(PartitionLog, RejectsAZeroSegmentLimit) {
     TempDir dir;
     EXPECT_THROW(PartitionLog(dir.path, 1024, 0, 0), std::invalid_argument);
+}
+
+TEST(PartitionLog, LocatesEveryRecordBetweenIndexEntriesAfterRestart) {
+    TempDir dir;
+    constexpr std::int64_t start = INT32_MAX;
+    auto check = [](const PartitionLog &log) {
+        for (int i = 0; i < 180; ++i) {
+            SCOPED_TRACE(i);
+            const auto result = log.read(start + i, 1);
+            ASSERT_EQ(result.size(), 1);
+            const bool single = i % 3 == 2;
+            EXPECT_EQ(result[0].baseOffset, start + (i / 3) * 3 + (single ? 2 : 0));
+            EXPECT_EQ(result[0].recordCount, single ? 1 : 2);
+            EXPECT_EQ(result[0].bytes.size(), single ? tombstone.size() : prices.size());
+        }
+        EXPECT_TRUE(log.read(start + 180, 1).empty());
+    };
+    {
+        PartitionLog log(dir.path, 1024, start, 5000, 256);
+        for (int i = 0; i < 60; ++i) {
+            log.append(prices, 2);
+            log.append(tombstone, 1);
+        }
+        check(log);
+    }
+    PartitionLog reopened(dir.path, 1024, start, 5000, 4096);
+    check(reopened);
+    EXPECT_EQ(reopened.append(prices, 2), start + 180);
+}
+
+TEST(PartitionLog, RejectsAZeroIndexInterval) {
+    TempDir dir;
+    EXPECT_THROW(PartitionLog(dir.path, 1024, 0, 4096, 0), std::invalid_argument);
+    EXPECT_TRUE(std::filesystem::is_empty(dir.path));
+}
+
+TEST(PartitionLog, RejectsAnInconsistentRecordCountDuringLookup) {
+    TempDir dir;
+    PartitionLog log(dir.path);
+    log.append(prices, 2);
+    log.append(tombstone, 1);
+    {
+        std::fstream file(dir.path / "00000000000000000000.log",
+                          std::ios::binary | std::ios::in | std::ios::out);
+        file.seekp(60);
+        file.put(3);
+        ASSERT_TRUE(file);
+    }
+    EXPECT_THROW((void)log.read(2, 1), std::runtime_error);
+}
+
+TEST(PartitionLog, PreservesBatchesAcrossReadBufferBoundaries) {
+    TempDir dir;
+    PartitionLog log(dir.path, 1024, 0, 16384, 8192);
+    for (int i = 0; i < 36; ++i) {
+        log.append(prices, 2);
+    }
+    for (int i = 0; i < 9; ++i) {
+        log.append(tombstone, 1);
+    }
+    // The next batch starts at byte 4014 and ends beyond the 4 KiB read buffer.
+    log.append(prices, 2);
+    log.append(tombstone, 1);
+    auto expected = prices;
+    expected[7] = 81;
+    const auto both = log.read(82, 1024);
+    ASSERT_EQ(both.size(), 2);
+    EXPECT_EQ(both[0].bytes, expected);
+    EXPECT_EQ(both[1].baseOffset, 83);
+    const auto last = log.read(83, 1);
+    ASSERT_EQ(last.size(), 1);
+    EXPECT_EQ(last[0].baseOffset, 83);
 }

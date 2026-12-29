@@ -23,6 +23,7 @@ struct BrokerMetadata {
     std::size_t maxFrameBytes = INT32_MAX;
     std::filesystem::path dataDir = "data";
     std::size_t segmentBytes = storage::defaultSegmentBytes;
+    std::size_t indexIntervalBytes = storage::defaultIndexIntervalBytes;
 
     void addTopic(std::string_view name);
 };

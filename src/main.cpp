@@ -53,6 +53,8 @@ int main(int argc, char **argv) {
                 config.max_frame_bytes = number(argv[++i], 1, INT32_MAX);
             } else if (arg == "--segment-bytes" && i + 1 < argc) {
                 broker.segmentBytes = number(argv[++i], 1, INT32_MAX);
+            } else if (arg == "--index-interval-bytes" && i + 1 < argc) {
+                broker.indexIntervalBytes = number(argv[++i], 1, INT32_MAX);
             } else if (arg == "--max-connections" && i + 1 < argc) {
                 config.max_connections = number(argv[++i], 1, INT32_MAX);
             } else if (arg == "--queue-depth" && i + 1 < argc) {

@@ -16,6 +16,37 @@
 namespace storage {
 namespace {
 
+constexpr std::size_t batchHeaderSize = 61;
+constexpr std::size_t minBatchSize = batchHeaderSize + 7;
+
+struct BatchHeader {
+    std::size_t size;
+    std::int32_t count;
+};
+
+BatchHeader scanHeader(std::span<const std::uint8_t> bytes, std::int64_t base,
+                       std::int64_t endOffset, std::size_t maxSize) {
+    if (bytes.size() < batchHeaderSize) {
+        throw std::runtime_error("Incomplete stored batch header");
+    }
+    protocol::BinaryReader reader(bytes.first(batchHeaderSize));
+    const auto offset = reader.readInt64();
+    const auto length = reader.readInt32();
+    if (offset != base || length < 0 || reader.readInt32() != 0 || reader.readByte() != 2) {
+        throw std::runtime_error("Invalid stored batch header");
+    }
+    reader.readBytes(6); // CRC and attributes
+    const auto lastDelta = reader.readInt32();
+    reader.readBytes(30); // Timestamps and producer metadata
+    const auto count = reader.readInt32();
+    const auto size = 12 + static_cast<std::size_t>(length);
+    if (size < minBatchSize || size > maxSize || count <= 0 || count > endOffset - base ||
+        lastDelta != count - 1) {
+        throw std::runtime_error("Invalid stored batch size or record count");
+    }
+    return {size, count};
+}
+
 void readFully(int fd, std::int64_t position, std::span<std::uint8_t> bytes) {
     while (!bytes.empty()) {
         const auto n = ::pread(fd, bytes.data(), bytes.size(), position);
@@ -36,8 +67,9 @@ void readFully(int fd, std::int64_t position, std::span<std::uint8_t> bytes) {
 } // namespace
 
 LogSegment::LogSegment(const std::filesystem::path &path, std::int64_t baseOffset,
-                       std::size_t maxBatchBytes, Mode mode)
-    : path_(path), endOffset_(baseOffset) {
+                       std::size_t maxBatchBytes, Mode mode, std::size_t indexIntervalBytes)
+    : path_(path), endOffset_(baseOffset), maxBatchBytes_(maxBatchBytes),
+      index_(indexIntervalBytes) {
     if (baseOffset < 0) {
         throw std::invalid_argument("Negative log base offset");
     }
@@ -47,7 +79,7 @@ LogSegment::LogSegment(const std::filesystem::path &path, std::int64_t baseOffse
     }
     file_.emplace(path, flags);
     try {
-        rebuildIndex(maxBatchBytes, mode);
+        rebuildIndex(mode);
     } catch (const std::exception &error) {
         throw std::runtime_error(path.string() + ": " + error.what());
     }
@@ -56,7 +88,7 @@ LogSegment::LogSegment(const std::filesystem::path &path, std::int64_t baseOffse
     }
 }
 
-void LogSegment::rebuildIndex(std::size_t maxBatchBytes, Mode mode) {
+void LogSegment::rebuildIndex(Mode mode) {
     const auto fd = file_->get();
     struct stat status{};
     if (::fstat(fd, &status) != 0) {
@@ -84,13 +116,11 @@ void LogSegment::rebuildIndex(std::size_t maxBatchBytes, Mode mode) {
         const auto offset = reader.readInt64();
         const auto length = reader.readInt32();
         const auto epoch = reader.readInt32();
-        // A v2 batch needs its 61-byte header and at least one 7-byte record.
-        constexpr std::size_t minBatchSize = 61 + 7;
         if (offset != endOffset_ || length < 0 || epoch != 0) {
             throw std::runtime_error("Invalid stored batch header");
         }
         const auto size = 12 + static_cast<std::size_t>(length);
-        if (size > maxBatchBytes || (remaining >= 12 && size < minBatchSize)) {
+        if (size > maxBatchBytes_ || (remaining >= 12 && size < minBatchSize)) {
             throw std::runtime_error("Invalid stored batch size");
         }
         if (remaining < prefix.size()) {
@@ -107,7 +137,7 @@ void LogSegment::rebuildIndex(std::size_t maxBatchBytes, Mode mode) {
         if (endOffset_ > INT64_MAX - batch.recordCount) {
             throw std::overflow_error("Partition offset overflow");
         }
-        index_.push_back({endOffset_, batch.recordCount, fileSize_, size});
+        index_.add(endOffset_, fileSize_);
         fileSize_ += size;
         endOffset_ += batch.recordCount;
     }
@@ -130,7 +160,7 @@ void LogSegment::append(std::span<const std::uint8_t> bytes, std::int32_t record
         throw std::system_error(EIO, std::generic_category(), "Segment is not writable");
     }
     const auto fd = file_->get();
-    index_.push_back({endOffset_, recordCount, fileSize_, bytes.size()});
+    index_.add(endOffset_, fileSize_);
     auto pending = bytes;
     while (!pending.empty()) {
         const auto n = ::write(fd, pending.data(), pending.size());
@@ -139,7 +169,7 @@ void LogSegment::append(std::span<const std::uint8_t> bytes, std::int32_t record
         }
         if (n <= 0) {
             const int error = n < 0 ? errno : EIO;
-            index_.pop_back();
+            index_.rollback(fileSize_);
             if (pending.size() != bytes.size() && ::ftruncate(fd, fileSize_) != 0) {
                 writable_ = false;
                 throw std::system_error(errno, std::generic_category(), "roll back partial append");
@@ -154,24 +184,40 @@ void LogSegment::append(std::span<const std::uint8_t> bytes, std::int32_t record
 
 std::size_t LogSegment::readInto(std::int64_t offset, std::size_t maxBytes,
                                  std::vector<StoredBatch> &result) const {
-    auto entry = std::ranges::partition_point(index_, [offset](const Entry &batch) {
-        return batch.baseOffset + batch.recordCount <= offset;
-    });
+    if (fileSize_ == 0 || offset >= endOffset_ || maxBytes == 0) {
+        return maxBytes;
+    }
+    auto [base, position] = index_.lookup(offset);
     std::optional<FileDescriptor> reader;
     if (!file_) {
         reader.emplace(path_, O_RDONLY);
     }
     const auto fd = file_ ? file_->get() : reader->get();
-    while (entry != index_.end() && maxBytes > 0) {
-        // Kafka allows an oversized first batch so the consumer can make progress.
-        if (!result.empty() && entry->size > maxBytes) {
-            return 0;
+    // Read small batches together instead of issuing a syscall per skipped header.
+    std::array<std::uint8_t, 4096> buffer;
+    std::span<std::uint8_t> window;
+    while (position < fileSize_ && maxBytes > 0) {
+        const auto remaining = static_cast<std::size_t>(fileSize_ - position);
+        if (window.size() < batchHeaderSize) {
+            window = std::span(buffer).first(std::min(remaining, buffer.size()));
+            readFully(fd, position, window);
         }
-        auto &batch = result.emplace_back(entry->baseOffset, entry->recordCount,
-                                          std::vector<std::uint8_t>(entry->size));
-        readFully(fd, entry->position, batch.bytes);
-        maxBytes -= std::min(maxBytes, entry->size);
-        ++entry;
+        const auto [size, count] =
+            scanHeader(window, base, endOffset_, std::min(maxBatchBytes_, remaining));
+        const auto buffered = std::min(size, window.size());
+        if (base + count > offset) {
+            // Kafka allows an oversized first batch so the consumer can make progress.
+            if (!result.empty() && size > maxBytes) {
+                return 0;
+            }
+            auto &batch = result.emplace_back(base, count, std::vector<std::uint8_t>(size));
+            std::ranges::copy(window.first(buffered), batch.bytes.begin());
+            readFully(fd, position + buffered, std::span(batch.bytes).subspan(buffered));
+            maxBytes -= std::min(maxBytes, size);
+        }
+        window = window.subspan(buffered);
+        position += size;
+        base += count;
     }
     return maxBytes;
 }

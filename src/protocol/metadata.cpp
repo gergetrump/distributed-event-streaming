@@ -58,7 +58,7 @@ void BrokerMetadata::addTopic(std::string_view name) {
         throw std::invalid_argument("Invalid topic name: " + std::string(name));
     }
     topics.try_emplace(std::string(name), dataDir / (std::string(name) + "-0"), maxFrameBytes, 0,
-                       segmentBytes);
+                       segmentBytes, indexIntervalBytes);
 }
 
 void handleMetadata(BinaryReader &reader, BinaryWriter &writer, const BrokerMetadata &broker) {

@@ -76,6 +76,7 @@ if(BUILD_TESTING)
         tests/unit/protocol/record_batch_test.cpp
         tests/unit/protocol/request_header_test.cpp
         tests/unit/protocol/request_handler_test.cpp
+        tests/unit/storage/offset_index_test.cpp
         tests/unit/storage/partition_log_test.cpp
     )
     target_link_libraries(broker_tests PRIVATE protocol crc32c GTest::gtest_main)
