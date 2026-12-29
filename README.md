@@ -51,10 +51,14 @@ Stop the broker with Ctrl+C and restart it with the same command. Run the
 consumer again to replay both records. Use `-o 1 -c 1` to read only the
 second record. The next price gets offset 2.
 
-Each partition uses one file, such as `data/prices-0/00000000000000000000.log`.
-On restart, the broker removes an incomplete final batch. Detected corruption
-stops startup. Files grow without a retention limit, and a power loss can
-still erase acknowledged records.
+Each partition stores batches in segment files named after their first offset,
+such as `data/prices-0/00000000000000000000.log`. The broker starts a new file
+before the next batch would exceed `--segment-bytes`. A larger batch gets its
+own file. Older segments stay available for replay.
+
+On restart, the broker removes an incomplete final batch from the newest
+segment. Detected corruption stops startup. There is no automatic retention
+limit yet, and a power loss can still erase acknowledged records.
 
 Use uncompressed, non-idempotent producers. Consumers must select the
 partition and starting offset explicitly and disable automatic commits.
@@ -70,6 +74,7 @@ messages or `--raw-echo` for plain text.
 | `--data-dir` | `./data` | Root directory for partition logs. |
 | `--max-connections` | 128 | Maximum active clients |
 | `--max-frame-bytes` | 1048576 | Maximum payload size |
+| `--segment-bytes` | 134217728 | Target file size per segment (128 MiB) |
 | `--queue-depth` | 32 | Maximum requests submitted to the worker at once |
 | `--timeout-ms` | 30000 | Deadline per header read, body read or write |
 

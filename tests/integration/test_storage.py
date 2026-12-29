@@ -136,3 +136,97 @@ def test_invalid_segment_stops_startup_without_changing_file(tmp_path, tail):
     assert result.returncode == 1
     assert str(segment) in result.stderr
     assert segment.read_bytes() == PRICES + tail
+
+
+def test_incomplete_older_segment_stops_startup_without_repair(tmp_path):
+    directory = tmp_path / "prices-0"
+    directory.mkdir()
+    first = directory / "00000000000000000000.log"
+    last = directory / "00000000000000000002.log"
+    first.write_bytes(PRICES + SECOND[:10])
+    last.write_bytes(SECOND)
+
+    result = start_once(tmp_path)
+    assert result.returncode == 1
+    assert str(first) in result.stderr
+    assert first.read_bytes() == PRICES + SECOND[:10]
+    assert last.read_bytes() == SECOND
+
+
+def test_roll_and_recover_across_segments(tmp_path):
+    options = ("--topic", "prices", "--data-dir", tmp_path, "--segment-bytes", "100")
+    with broker(*options, kill_on_exit=True) as connect, connect() as client:
+        client.sendall(produce_request(1) + produce_request(2))
+        expect_bytes(client, produce_response(1, 0) + produce_response(2, 2))
+
+    directory = tmp_path / "prices-0"
+    assert (directory / "00000000000000000000.log").read_bytes() == PRICES
+    assert (directory / "00000000000000000002.log").read_bytes() == SECOND
+    last = directory / "00000000000000000004.log"
+    last.write_bytes(THIRD[:-5])
+
+    with broker(*options) as connect, connect() as client:
+        assert last.read_bytes() == b""
+        client.sendall(produce_request(3))
+        expect_bytes(client, produce_response(3, 4))
+        client.sendall(fetch_request(4, 1))
+        expect_bytes(client, fetch_response(4, 6, PRICES + SECOND + THIRD))
+        client.sendall(fetch_request(5, 2, budget=100))
+        expect_bytes(client, fetch_response(5, 6, SECOND))
+    assert last.read_bytes() == THIRD
+
+
+def test_many_segments_with_a_low_open_file_limit(tmp_path):
+    options = ["--topic", "prices", "--data-dir", tmp_path, "--port", "0", "--segment-bytes", "100"]
+    with subprocess.Popen([BROKER, *options], stdout=subprocess.PIPE, text=True) as process:
+        try:
+            port = int(process.stdout.readline().strip().split(":")[-1])
+            resource.prlimit(process.pid, resource.RLIMIT_NOFILE, (32, 32))
+            with socket.create_connection(("127.0.0.1", port), timeout=3) as client:
+                for i in range(40):
+                    client.sendall(produce_request(i))
+                    expect_bytes(client, produce_response(i, i * 2))
+                client.sendall(fetch_request(41, 0, budget=100))
+                expect_bytes(client, fetch_response(41, 80, PRICES))
+        finally:
+            process.terminate()
+            process.wait(timeout=3)
+
+
+@pytest.mark.parametrize("name", [
+    "00000000000000000001.log",
+    "00000000000000000004.log",
+    "invalid.log",
+])
+def test_unexpected_segment_stops_startup_without_repair(tmp_path, name):
+    directory = tmp_path / "prices-0"
+    directory.mkdir()
+    first = directory / "00000000000000000000.log"
+    other = directory / name
+    first.write_bytes(PRICES)
+    other.write_bytes(b"\x00")
+
+    result = start_once(tmp_path)
+    assert result.returncode == 1
+    assert str(other) in result.stderr
+    assert first.read_bytes() == PRICES
+    assert other.read_bytes() == b"\x00"
+
+
+def test_failed_roll_preserves_offset_and_existing_files(tmp_path):
+    options = ("--topic", "prices", "--data-dir", tmp_path, "--segment-bytes", "100")
+    with broker(*options) as connect, connect() as client:
+        client.sendall(produce_request(1))
+        expect_bytes(client, produce_response(1, 0))
+
+        next_file = tmp_path / "prices-0" / "00000000000000000002.log"
+        next_file.write_bytes(b"occupied")
+        client.sendall(produce_request(2))
+        expect_bytes(client, produce_response(2, -1, error=56))
+        assert next_file.read_bytes() == b"occupied"
+        next_file.unlink()
+
+        client.sendall(produce_request(3))
+        expect_bytes(client, produce_response(3, 2))
+        client.sendall(fetch_request(4, 0))
+        expect_bytes(client, fetch_response(4, 4, PRICES + SECOND))

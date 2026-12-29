@@ -2,12 +2,18 @@
 
 #include "log_segment.hpp"
 
+#include <deque>
+#include <optional>
+
 namespace storage {
+
+inline constexpr std::size_t defaultSegmentBytes = 128 * 1024 * 1024;
 
 class PartitionLog {
   public:
     explicit PartitionLog(const std::filesystem::path &directory,
-                          std::size_t maxBatchBytes = INT32_MAX, std::int64_t baseOffset = 0);
+                          std::size_t maxBatchBytes = INT32_MAX, std::int64_t baseOffset = 0,
+                          std::size_t segmentBytes = defaultSegmentBytes);
     [[nodiscard]] std::int64_t endOffset() const noexcept;
 
     // The caller supplies a validated Kafka v2 batch and its record count.
@@ -17,9 +23,14 @@ class PartitionLog {
     [[nodiscard]] std::vector<StoredBatch> read(std::int64_t offset, std::size_t maxBytes) const;
 
   private:
+    void createSegment(std::int64_t offset);
+
     std::int64_t startOffset_;
     std::size_t maxBatchBytes_;
-    LogSegment segment_;
+    std::filesystem::path directory_;
+    std::size_t segmentBytes_;
+    std::optional<FileDescriptor> directoryLock_;
+    std::deque<LogSegment> segments_;
 };
 
 } // namespace storage

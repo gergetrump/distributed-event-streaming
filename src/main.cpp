@@ -51,6 +51,8 @@ int main(int argc, char **argv) {
                 config.port = number(argv[++i], 0, UINT16_MAX);
             } else if (arg == "--max-frame-bytes" && i + 1 < argc) {
                 config.max_frame_bytes = number(argv[++i], 1, INT32_MAX);
+            } else if (arg == "--segment-bytes" && i + 1 < argc) {
+                broker.segmentBytes = number(argv[++i], 1, INT32_MAX);
             } else if (arg == "--max-connections" && i + 1 < argc) {
                 config.max_connections = number(argv[++i], 1, INT32_MAX);
             } else if (arg == "--queue-depth" && i + 1 < argc) {

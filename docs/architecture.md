@@ -22,7 +22,7 @@ while it waits. A slow reader holds its reply but frees the worker slot.
 The connection and frame limits bound how much data can accumulate.
 
 The worker answers `ApiVersions`, `Metadata`, `Produce` and `Fetch` requests.
-Each topic configured at startup has one log file for partition 0.
+Each topic configured at startup has one partition log for partition 0.
 
 One worker can check for retries, assign offsets and append batches without
 locking each partition. The trade-off is that a slow disk read on one topic
@@ -50,20 +50,22 @@ producer batches and leaves keys and values in their original byte format.
 starting at offset 0 gets offsets 0 through 2. A read from offset 1 returns
 the whole batch so the client can skip the first record.
 
-Each partition owns one `LogSegment`. Its file contains consecutive Kafka v2
-batches. The filename is the first offset padded to 20 digits. A file lock
-prevents two brokers from writing to the same segment.
+Each partition has a directory of segments. A directory lock prevents two
+brokers from writing to the same partition. The broker appends to the newest
+segment and opens older ones only for reads.
 
-Startup scans each configured log, validates the batches and rebuilds an
-in-memory index of offsets, file positions, sizes and record counts. Fetch
-reads the selected batches from disk.
+If the next batch would exceed `--segment-bytes`, the broker starts a new
+segment named after the batch's first offset padded to 20 digits. A batch
+can exceed the limit in an empty segment. Fetch can cross segment boundaries
+using one byte budget for the entire read.
 
-If a write stopped partway through the final batch, the broker checks the
-available bytes and truncates the file to the last complete batch. The next
-append uses the first unused offset. A checksum failure, invalid batch or
-batch over the configured frame limit stops startup and leaves that file unchanged.
+Startup checks that segment offsets are consecutive, validates the batches
+and rebuilds each segment's in-memory index. Only the newest segment can
+have an interrupted write. The broker removes an incomplete final batch
+there and resumes at the first unused offset. Gaps, corruption, incomplete
+older segments and batches over the frame limit stop startup.
 
-Segment rolling, sparse indexes and retention are planned.
+Sparse indexes and retention are planned.
 
 ## Kafka compatibility
 

@@ -162,3 +162,71 @@ TEST(PartitionLog, RecoversAtEveryCutInTheLastBatch) {
         EXPECT_EQ(batches[1].baseOffset, 1);
     }
 }
+
+TEST(PartitionLog, RollsOnlyWhenTheNextBatchWouldExceedTheLimit) {
+    TempDir dir;
+    const auto limit = prices.size() + tombstone.size();
+    PartitionLog log(dir.path, 1024, 0, limit);
+    EXPECT_EQ(log.append(prices, 2), 0);
+    EXPECT_EQ(log.append(tombstone, 1), 2);
+    const auto first = dir.path / "00000000000000000000.log";
+    const auto second = dir.path / "00000000000000000003.log";
+    EXPECT_EQ(std::filesystem::file_size(first), limit);
+    EXPECT_FALSE(std::filesystem::exists(second));
+
+    EXPECT_EQ(log.append(prices, 2), 3);
+    EXPECT_EQ(std::filesystem::file_size(first), limit);
+    EXPECT_EQ(std::filesystem::file_size(second), prices.size());
+    EXPECT_EQ(log.endOffset(), 5);
+}
+
+TEST(PartitionLog, StoresAnOversizedBatchAloneWithoutCreatingAnEmptySegment) {
+    TempDir dir;
+    PartitionLog log(dir.path, 1024, 0, tombstone.size());
+    EXPECT_EQ(log.append(prices, 2), 0);
+    EXPECT_EQ(log.append(tombstone, 1), 2);
+    EXPECT_EQ(std::filesystem::file_size(dir.path / "00000000000000000000.log"), prices.size());
+    EXPECT_EQ(std::filesystem::file_size(dir.path / "00000000000000000002.log"), tombstone.size());
+}
+
+TEST(PartitionLog, SharesTheFetchBudgetAcrossSegments) {
+    TempDir dir;
+    PartitionLog log(dir.path, 1024, 0, prices.size());
+    log.append(prices, 2);
+    log.append(prices, 2);
+    log.append(tombstone, 1);
+
+    const auto all = log.read(1, 1024);
+    ASSERT_EQ(all.size(), 3);
+    EXPECT_EQ(all[0].baseOffset, 0);
+    EXPECT_EQ(all[1].baseOffset, 2);
+    EXPECT_EQ(all[2].baseOffset, 4);
+    EXPECT_EQ(log.read(1, 1).size(), 1);
+    EXPECT_EQ(log.read(1, 2 * prices.size() - 1).size(), 1);
+    EXPECT_EQ(log.read(1, 2 * prices.size()).size(), 2);
+    const auto second = log.read(2, 1);
+    ASSERT_EQ(second.size(), 1);
+    EXPECT_EQ(second.front().baseOffset, 2);
+    EXPECT_TRUE(log.read(5, 1024).empty());
+}
+
+TEST(PartitionLog, ReopensSegmentsAndContinuesInTheLastOne) {
+    TempDir dir;
+    {
+        PartitionLog log(dir.path, 1024, 0, prices.size());
+        for (int i = 0; i < 6; ++i) {
+            log.append(prices, 2);
+        }
+    }
+
+    PartitionLog reopened(dir.path, 1024, 0, 2 * prices.size());
+    EXPECT_EQ(reopened.endOffset(), 12);
+    EXPECT_EQ(reopened.read(3, 1024).size(), 5);
+    EXPECT_EQ(reopened.append(prices, 2), 12);
+    EXPECT_EQ(std::filesystem::file_size(dir.path / "00000000000000000010.log"), 2 * prices.size());
+}
+
+TEST(PartitionLog, RejectsAZeroSegmentLimit) {
+    TempDir dir;
+    EXPECT_THROW(PartitionLog(dir.path, 1024, 0, 0), std::invalid_argument);
+}

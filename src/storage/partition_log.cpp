@@ -1,16 +1,56 @@
 #include "partition_log.hpp"
 #include "protocol/binary_writer.hpp"
 
+#include <sys/file.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <format>
 #include <stdexcept>
+#include <system_error>
 
 namespace storage {
 
 PartitionLog::PartitionLog(const std::filesystem::path &directory, std::size_t maxBatchBytes,
-                           std::int64_t baseOffset)
-    : startOffset_(baseOffset), maxBatchBytes_(maxBatchBytes),
-      segment_(directory, baseOffset, maxBatchBytes) {}
+                           std::int64_t baseOffset, std::size_t segmentBytes)
+    : startOffset_(baseOffset), maxBatchBytes_(maxBatchBytes), directory_(directory),
+      segmentBytes_(segmentBytes) {
+    if (segmentBytes == 0) {
+        throw std::invalid_argument("Segment size must be positive");
+    }
+    std::filesystem::create_directories(directory_);
+    directoryLock_.emplace(directory_, O_RDONLY | O_DIRECTORY);
+    if (::flock(directoryLock_->get(), LOCK_EX | LOCK_NB) != 0) {
+        throw std::system_error(errno, std::generic_category(), directory_.string());
+    }
+    std::vector<std::filesystem::path> paths;
+    for (const auto &entry : std::filesystem::directory_iterator(directory_)) {
+        if (entry.path().extension() == ".log") {
+            paths.push_back(entry.path());
+        }
+    }
+    std::ranges::sort(paths);
+    if (paths.empty()) {
+        createSegment(baseOffset);
+    }
+    auto next = baseOffset;
+    for (const auto &path : paths) {
+        if (path.filename() != std::format("{:020}.log", next)) {
+            throw std::runtime_error("Unexpected segment offset: " + path.string());
+        }
+        const auto mode =
+            path == paths.back() ? LogSegment::Mode::Active : LogSegment::Mode::Sealed;
+        segments_.emplace_back(path, next, maxBatchBytes_, mode);
+        next = endOffset();
+    }
+}
 
-std::int64_t PartitionLog::endOffset() const noexcept { return segment_.endOffset(); }
+void PartitionLog::createSegment(std::int64_t offset) {
+    const auto path = directory_ / std::format("{:020}.log", offset);
+    segments_.emplace_back(path, offset, maxBatchBytes_, LogSegment::Mode::Create);
+}
+
+std::int64_t PartitionLog::endOffset() const noexcept { return segments_.back().endOffset(); }
 
 std::int64_t PartitionLog::append(std::span<const std::uint8_t> bytes, std::int32_t recordCount) {
     if (bytes.size() > maxBatchBytes_) {
@@ -30,7 +70,12 @@ std::int64_t PartitionLog::append(std::span<const std::uint8_t> bytes, std::int3
     stored.writeInt32(bytes.size() - 12);
     stored.writeInt32(0);
     stored.writeBytes(bytes.subspan(16));
-    segment_.append(stored.data(), recordCount);
+    auto &active = segments_.back();
+    if (active.shouldRoll(bytes.size(), segmentBytes_)) {
+        createSegment(offset);
+        active.seal();
+    }
+    segments_.back().append(stored.data(), recordCount);
     return offset;
 }
 
@@ -38,7 +83,14 @@ std::vector<StoredBatch> PartitionLog::read(std::int64_t offset, std::size_t max
     if (offset < startOffset_ || offset > endOffset()) {
         throw std::out_of_range("Offset outside the partition log");
     }
-    return segment_.read(offset, maxBytes);
+    auto segment = std::ranges::partition_point(
+        segments_, [offset](const LogSegment &segment) { return segment.endOffset() <= offset; });
+    std::vector<StoredBatch> result;
+    while (segment != segments_.end() && maxBytes > 0) {
+        maxBytes = segment->readInto(offset, maxBytes, result);
+        ++segment;
+    }
+    return result;
 }
 
 } // namespace storage
