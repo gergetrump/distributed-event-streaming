@@ -99,6 +99,17 @@ def init_response(correlation, producer_id, epoch=0, error=0):
 def sequenced_prices(sequence, producer=0, epoch=0):
     batch = bytearray(PRICES)
     struct.pack_into(">qhi", batch, 43, producer, epoch, sequence)
+    return with_checksum(batch)
+
+
+def numbered_prices(first):
+    batch = PRICES.replace(b"65000", f"{first:05d}".encode()).replace(
+        b"65010", f"{first + 1:05d}".encode()
+    )
+    return with_checksum(bytearray(batch))
+
+
+def with_checksum(batch):
     # Kafka v2 covers the attributes through the last record with CRC32C.
     crc = 0xffffffff
     for byte in batch[21:]:
