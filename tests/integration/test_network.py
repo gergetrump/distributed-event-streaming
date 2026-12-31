@@ -2,12 +2,15 @@
 
 import socket
 import struct
+import subprocess
+from pathlib import Path
 from contextlib import ExitStack
 
 import pytest
+from confluent_kafka import Producer
 
 from helpers import (
-    PRICES, broker, expect_bytes, fetch_request, fetch_response, frame,
+    BROKER, PRICES, broker, expect_bytes, fetch_request, fetch_response, frame,
     produce_request, produce_response, produce_result, produce_topic,
 )
 
@@ -333,3 +336,39 @@ def test_metadata_rejects_excess_explicit_entries():
         header = struct.pack(">hhihi", 3, 7, 42, -1, 101)
         client.sendall(frame(header + struct.pack(">h3s", 3, b"btc") * 101 + b"\x00"))
         assert client.recv(1) == b""
+
+
+def test_fetch_skips_large_payload_after_first_topic(tmp_path):
+    with subprocess.Popen(
+        [BROKER, "--port", "0", "--topic", "prices", "--topic", "trades"],
+        cwd=tmp_path, stdout=subprocess.PIPE, text=True,
+    ) as process:
+        try:
+            port = int(process.stdout.readline().strip().split(":")[-1])
+            payload = bytes(65536)
+            with Producer({"bootstrap.servers": f"127.0.0.1:{port}"}) as producer:
+                producer.produce("trades", payload, partition=0)
+                assert producer.flush(5) == 0
+
+            with socket.create_connection(("127.0.0.1", port), timeout=3) as client:
+                client.sendall(produce_request(1))
+                expect_bytes(client, produce_response(1, 0))
+
+                # 100 bytes remain for trades. A header can fit, the payload cannot.
+                request = struct.pack(">hhihiiiiBi", 1, 4, 2, -1, -1, 0, 0, len(PRICES) + 100, 0, 2)
+                for topic in (b"prices", b"trades"):
+                    request += struct.pack(">h6siiqi", 6, topic, 1, 0, 0, 100000)
+                reply = struct.pack(">iii", 2, 0, 2)
+                reply += struct.pack(">h6siihqqii", 6, b"prices", 1, 0, 0, 2, 2, -1, len(PRICES)) + PRICES
+                reply += struct.pack(">h6siihqqii", 6, b"trades", 1, 0, 0, 1, 1, -1, 0)
+
+                def bytes_read():
+                    return int(Path(f"/proc/{process.pid}/io").read_text().split("rchar:")[1].split()[0])
+
+                before = bytes_read()
+                client.sendall(frame(request))
+                expect_bytes(client, frame(reply))
+                assert bytes_read() - before < len(payload)
+        finally:
+            process.terminate()
+            process.wait(timeout=3)

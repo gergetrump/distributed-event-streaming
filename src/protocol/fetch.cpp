@@ -42,15 +42,13 @@ void writePartition(BinaryWriter &writer, const storage::PartitionLog *log,
         error = invalidRequest;
     } else {
         const auto limit = std::min<std::size_t>(budget.requested, partition.maxBytes);
-        batches = log->read(partition.offset, std::min(limit, budget.available));
+        batches = log->read(partition.offset, std::min(limit, budget.available), budget.firstBatch);
         for (const auto &batch : batches) {
             size += batch.bytes.size();
         }
         // Only the first batch in the whole response can exceed a client limit.
-        if (size > budget.available || (!budget.firstBatch && size > limit)) {
-            if (budget.firstBatch) {
-                error = messageTooLarge;
-            }
+        if (size > budget.available) {
+            error = messageTooLarge;
             batches = {};
             size = 0;
         }

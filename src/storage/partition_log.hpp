@@ -39,7 +39,8 @@ class PartitionLog {
     }
 
     // Return whole batches, starting with the batch containing offset.
-    [[nodiscard]] std::vector<StoredBatch> read(std::int64_t offset, std::size_t maxBytes) const;
+    [[nodiscard]] std::vector<StoredBatch> read(std::int64_t offset, std::size_t maxBytes,
+                                                bool allowOversizedFirst = true) const;
 
   private:
     void createSegment(std::int64_t offset);

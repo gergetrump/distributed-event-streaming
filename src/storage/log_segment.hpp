@@ -35,7 +35,8 @@ class LogSegment {
 
     // Return the budget available for the next segment, or zero if the next batch did not fit.
     [[nodiscard]] std::size_t readInto(std::int64_t offset, std::size_t maxBytes,
-                                       std::vector<StoredBatch> &result) const;
+                                       std::vector<StoredBatch> &result,
+                                       bool allowOversizedFirst) const;
 
   private:
     void rebuildIndex(Mode mode, ProducerState &producers);

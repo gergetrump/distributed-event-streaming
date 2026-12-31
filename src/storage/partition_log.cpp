@@ -148,7 +148,8 @@ std::int64_t PartitionLog::append(std::span<const std::uint8_t> bytes,
     return offset;
 }
 
-std::vector<StoredBatch> PartitionLog::read(std::int64_t offset, std::size_t maxBytes) const {
+std::vector<StoredBatch> PartitionLog::read(std::int64_t offset, std::size_t maxBytes,
+                                            bool allowOversizedFirst) const {
     if (offset < startOffset_ || offset > endOffset()) {
         throw std::out_of_range("Offset outside the partition log");
     }
@@ -156,7 +157,7 @@ std::vector<StoredBatch> PartitionLog::read(std::int64_t offset, std::size_t max
         segments_, [offset](const LogSegment &segment) { return segment.endOffset() <= offset; });
     std::vector<StoredBatch> result;
     while (segment != segments_.end() && maxBytes > 0) {
-        maxBytes = segment->readInto(offset, maxBytes, result);
+        maxBytes = segment->readInto(offset, maxBytes, result, allowOversizedFirst);
         ++segment;
     }
     return result;

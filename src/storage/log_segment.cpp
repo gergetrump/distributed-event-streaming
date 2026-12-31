@@ -187,7 +187,7 @@ void LogSegment::append(std::span<const std::uint8_t> bytes, std::int32_t record
 }
 
 std::size_t LogSegment::readInto(std::int64_t offset, std::size_t maxBytes,
-                                 std::vector<StoredBatch> &result) const {
+                                 std::vector<StoredBatch> &result, bool allowOversizedFirst) const {
     if (fileSize_ == 0 || offset >= endOffset_ || maxBytes == 0) {
         return maxBytes;
     }
@@ -202,8 +202,13 @@ std::size_t LogSegment::readInto(std::int64_t offset, std::size_t maxBytes,
     std::span<std::uint8_t> window;
     while (position < fileSize_ && maxBytes > 0) {
         const auto remaining = static_cast<std::size_t>(fileSize_ - position);
+        const bool canExceed = allowOversizedFirst && result.empty();
+        if (!canExceed && maxBytes < minBatchSize) {
+            return 0;
+        }
         if (window.size() < batchHeaderSize) {
-            window = std::span(buffer).first(std::min(remaining, buffer.size()));
+            const auto limit = canExceed ? buffer.size() : std::min(buffer.size(), maxBytes);
+            window = std::span(buffer).first(std::min(remaining, limit));
             readFully(fd, position, window);
         }
         const auto [size, count] =
@@ -211,7 +216,7 @@ std::size_t LogSegment::readInto(std::int64_t offset, std::size_t maxBytes,
         const auto buffered = std::min(size, window.size());
         if (base + count > offset) {
             // Kafka allows an oversized first batch so the consumer can make progress.
-            if (!result.empty() && size > maxBytes) {
+            if (!canExceed && size > maxBytes) {
                 return 0;
             }
             auto &batch = result.emplace_back(base, count, std::vector<std::uint8_t>(size));

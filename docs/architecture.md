@@ -104,7 +104,9 @@ segment and opens older ones only for reads.
 If the next batch would exceed `--segment-bytes`, the broker starts a new
 segment named after the batch's first offset padded to 20 digits. A batch
 can exceed the limit in an empty segment. Fetch can cross segment boundaries
-using one byte budget for the entire read.
+using one byte budget for the entire read. Only the first batch in a
+Fetch reply may exceed the client's budget. For later partitions the
+worker checks the batch size before loading the full payload.
 
 Startup checks that segment offsets are consecutive, validates the batches
 and rebuilds each segment's in-memory index. Only the newest segment can
