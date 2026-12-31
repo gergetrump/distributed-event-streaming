@@ -13,9 +13,9 @@ basic `Fetch` (v4), `ListOffsets` (v2, earliest and latest only),
 `OffsetFetch` (v4). Consumers assign partitions manually.
 Acknowledged records and committed offsets survive a broker process crash.
 
-Direct `InitProducerId` v1 requests let producers retry their latest batch
-during one broker run. The broker keeps this API out of `ApiVersions`
-until it can recover producer sequences after a restart.
+Producers using `InitProducerId` v1 directly can retry their latest batch
+after a broker restart, even if retention removed the records.
+The API remains unadvertised pending Kafka client testing.
 See the [V1 architecture](docs/architecture.md).
 
 ## Build and test

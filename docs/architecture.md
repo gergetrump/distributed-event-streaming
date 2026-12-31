@@ -138,9 +138,21 @@ same sequence range gets the original base offset. Gaps, overlaps and
 older batches are rejected. This assumes one outstanding batch per
 producer per partition.
 
-The worker holds this state in memory until shutdown. After a restart,
-`Produce` rejects old producer IDs. `ApiVersions` omits `InitProducerId`
-until sequence recovery is implemented.
+On restart, each partition rebuilds producer state as it validates its
+segments. Only complete batches advance the sequence. A producer ID from
+a previous run is accepted only on partitions with a recovered batch for
+that ID. `InitProducerId` remains unadvertised pending client testing.
+
+Before deleting a segment that contains a producer's latest batch, the
+broker saves the sequence ranges and offsets that would otherwise be lost
+in `producer.snapshot`. It writes a checksummed temporary file and renames
+it before deleting the segment. If the write fails, retention waits and
+the accepted append still succeeds.
+
+Retained batches take precedence over the snapshot. A corrupt snapshot
+blocks startup. A retry can return an expired offset without making the
+records readable again. Producer entries have no expiry yet, so memory
+and snapshot size can grow with the number of producers.
 
 ## Kafka compatibility
 

@@ -379,3 +379,30 @@ def test_broker_recovers_internal_offsets_before_listening(tmp_path):
     segment.write_bytes(PRICES)
     assert start_once(tmp_path).returncode == 1
     assert segment.read_bytes() == PRICES
+
+
+def test_corrupt_producer_snapshot_blocks_startup_before_retention(tmp_path):
+    options = ("--topic", "prices", "--data-dir", tmp_path, "--segment-bytes", "1",
+               "--retention-bytes", "1")
+    with broker(*options) as connect, connect() as client:
+        start_producer(client)
+        client.sendall(produce_request(2, sequenced_prices(0)))
+        expect_bytes(client, produce_response(2, 0))
+        client.sendall(produce_request(3))
+        expect_bytes(client, produce_response(3, 2, start=2))
+    directory = tmp_path / "prices-0"
+    snapshot = directory / "producer.snapshot"
+    damaged = bytearray(snapshot.read_bytes())
+    damaged[-2] ^= 1
+    snapshot.write_bytes(damaged)
+    (directory / "00000000000000000004.log").write_bytes(THIRD)
+    assert start_once(tmp_path, "--retention-bytes", "1").returncode == 1
+    assert (directory / "00000000000000000002.log").read_bytes() == SECOND
+
+
+def test_snapshot_without_segments_cannot_restart_offsets_at_zero(tmp_path):
+    directory = tmp_path / "prices-0"
+    directory.mkdir()
+    (directory / "producer.snapshot").write_bytes(b"orphaned")
+    assert start_once(tmp_path).returncode == 1
+    assert not list(directory.glob("*.log"))

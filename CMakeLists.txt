@@ -35,6 +35,7 @@ add_library(storage STATIC
     src/storage/offset_store.cpp
     src/storage/partition_log.cpp
     src/storage/producer_id_allocator.cpp
+    src/storage/producer_state.cpp
 )
 target_include_directories(storage PUBLIC src)
 target_link_libraries(storage PRIVATE codec)

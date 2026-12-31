@@ -31,7 +31,7 @@ def test_sequences_count_records_and_rejections_do_not_advance_the_log():
         expect_bytes(client, fetch_response(10, 6))
 
 
-def test_only_ids_issued_by_this_broker_run_with_epoch_zero_can_write(tmp_path):
+def test_recover_only_known_producers_and_continue_after_crash(tmp_path):
     options = ("--topic", "prices", "--data-dir", tmp_path)
     with broker(*options, kill_on_exit=True) as connect, connect() as client:
         start_producer(client)
@@ -44,10 +44,16 @@ def test_only_ids_issued_by_this_broker_run_with_epoch_zero_can_write(tmp_path):
 
     with broker(*options) as connect, connect() as client:
         start_producer(client, 1000)
-        client.sendall(produce_request(5, sequenced_prices(0)))
+        client.sendall(produce_request(5, sequenced_prices(0, producer=1)))
         expect_bytes(client, produce_response(5, -1, error=59))
-        client.sendall(produce_request(6, sequenced_prices(0, producer=1000)))
-        expect_bytes(client, produce_response(6, 2))
+        client.sendall(produce_request(6, sequenced_prices(0)))
+        expect_bytes(client, produce_response(6, 0))
+        client.sendall(produce_request(7, sequenced_prices(4)))
+        expect_bytes(client, produce_response(7, -1, error=45))
+        client.sendall(produce_request(8, sequenced_prices(2)))
+        expect_bytes(client, produce_response(8, 2))
+        client.sendall(produce_request(9, sequenced_prices(0, producer=1000)))
+        expect_bytes(client, produce_response(9, 4))
 
 
 def test_interleaved_producers_and_topics_keep_independent_sequences():
@@ -67,3 +73,78 @@ def test_interleaved_producers_and_topics_keep_independent_sequences():
         for correlation, (topic, batch, offset) in enumerate(writes, start=2):
             client.sendall(produce_request(correlation, batch, topic=topic))
             expect_bytes(client, produce_response(correlation, offset, topic=topic))
+
+
+def test_recover_expired_batch_then_prefer_newer_retained_sequence(tmp_path):
+    options = ("--topic", "prices", "--data-dir", tmp_path, "--segment-bytes", "1",
+               "--retention-bytes", "1")
+    with broker(*options, kill_on_exit=True) as connect, connect() as client:
+        start_producer(client)
+        client.sendall(produce_request(2, sequenced_prices(0)))
+        expect_bytes(client, produce_response(2, 0))
+        client.sendall(produce_request(3))
+        expect_bytes(client, produce_response(3, 2, start=2))
+    assert not (tmp_path / "prices-0" / "00000000000000000000.log").exists()
+
+    with broker(*options, kill_on_exit=True) as connect, connect() as client:
+        client.sendall(produce_request(4, sequenced_prices(0)))
+        expect_bytes(client, produce_response(4, 0, start=2))
+        client.sendall(produce_request(5, sequenced_prices(2)))
+        expect_bytes(client, produce_response(5, 4, start=4))
+
+    with broker(*options) as connect, connect() as client:
+        client.sendall(produce_request(6, sequenced_prices(2)))
+        expect_bytes(client, produce_response(6, 4, start=4))
+        client.sendall(produce_request(7, sequenced_prices(0)))
+        expect_bytes(client, produce_response(7, -1, error=45))
+        client.sendall(produce_request(8, sequenced_prices(4)))
+        expect_bytes(client, produce_response(8, 6, start=6))
+
+
+def test_failed_snapshot_defers_retention_and_restart_recovers_both_producers(tmp_path):
+    options = ("--topic", "prices", "--data-dir", tmp_path, "--segment-bytes", "1",
+               "--retention-bytes", "1")
+    directory = tmp_path / "prices-0"
+    with broker(*options, kill_on_exit=True) as connect, connect() as client:
+        start_producer(client)
+        start_producer(client, 1)
+        client.sendall(produce_request(2, sequenced_prices(0)))
+        expect_bytes(client, produce_response(2, 0))
+        client.sendall(produce_request(3, sequenced_prices(0, producer=1)))
+        expect_bytes(client, produce_response(3, 2, start=2))
+
+        temporary = directory / "producer.snapshot.tmp"
+        temporary.mkdir()
+        client.sendall(produce_request(4))
+        expect_bytes(client, produce_response(4, 4, start=2))
+        temporary.rmdir()
+        temporary.write_bytes(b"partial snapshot")
+
+    with broker(*options, kill_on_exit=True) as connect, connect() as client:
+        client.sendall(produce_request(5, sequenced_prices(0)))
+        expect_bytes(client, produce_response(5, 0, start=4))
+        client.sendall(produce_request(6, sequenced_prices(0, producer=1)))
+        expect_bytes(client, produce_response(6, 2, start=4))
+
+    with broker(*options) as connect, connect() as client:
+        client.sendall(produce_request(7, sequenced_prices(2, producer=1)))
+        expect_bytes(client, produce_response(7, 6, start=6))
+        client.sendall(produce_request(8, sequenced_prices(2)))
+        expect_bytes(client, produce_response(8, 8, start=8))
+
+
+def test_incomplete_tail_never_advances_producer_sequence(tmp_path):
+    options = ("--topic", "prices", "--data-dir", tmp_path)
+    with broker(*options, kill_on_exit=True) as connect, connect() as client:
+        start_producer(client)
+        client.sendall(produce_request(2, sequenced_prices(0)))
+        expect_bytes(client, produce_response(2, 0))
+    segment = tmp_path / "prices-0" / "00000000000000000000.log"
+    second = (2).to_bytes(8, "big") + sequenced_prices(2)[8:]
+    with segment.open("ab") as log:
+        log.write(second[:-5])
+    with broker(*options) as connect, connect() as client:
+        client.sendall(produce_request(3, sequenced_prices(2)))
+        expect_bytes(client, produce_response(3, 2))
+        client.sendall(fetch_request(4, 2))
+        expect_bytes(client, fetch_response(4, 4, second))

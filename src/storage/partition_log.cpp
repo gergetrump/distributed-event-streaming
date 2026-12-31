@@ -35,6 +35,9 @@ PartitionLog::PartitionLog(const std::filesystem::path &directory, LogConfig con
     }
     std::ranges::sort(paths);
     if (paths.empty()) {
+        if (std::filesystem::exists(directory_ / producerSnapshot)) {
+            throw std::runtime_error("Producer snapshot without log segments");
+        }
         createSegment(startOffset_);
         return;
     }
@@ -53,22 +56,31 @@ PartitionLog::PartitionLog(const std::filesystem::path &directory, LogConfig con
         }
         const auto mode =
             path == paths.back() ? LogSegment::Mode::Active : LogSegment::Mode::Sealed;
-        segments_.emplace_back(path, next, config.maxBatchBytes, mode, config.indexIntervalBytes);
+        segments_.emplace_back(path, next, config.maxBatchBytes, mode, config.indexIntervalBytes,
+                               producers_);
         totalBytes_ += segments_.back().sizeBytes();
         next = endOffset();
     }
+    restoreProducers(directory_, producers_, startOffset_, endOffset());
     applyRetention();
 }
 
 void PartitionLog::createSegment(std::int64_t offset) {
     const auto path = directory_ / std::format("{:020}.log", offset);
     segments_.emplace_back(path, offset, config_.maxBatchBytes, LogSegment::Mode::Create,
-                           config_.indexIntervalBytes);
+                           config_.indexIntervalBytes, producers_);
 }
 
 void PartitionLog::applyRetention() {
     while (totalBytes_ > config_.retentionBytes && segments_.size() > 1) {
         const auto &oldest = segments_.front();
+        try {
+            checkpointProducers(directory_, producers_, startOffset_, oldest.endOffset());
+        } catch (const std::exception &error) {
+            std::fprintf(stderr, "Retention deferred for %s: %s\n", directory_.c_str(),
+                         error.what());
+            return;
+        }
         if (::unlink(oldest.path().c_str()) != 0) {
             // Retry on the next append without reporting an accepted write as failed.
             std::perror(oldest.path().c_str());
@@ -82,7 +94,14 @@ void PartitionLog::applyRetention() {
 
 std::int64_t PartitionLog::endOffset() const noexcept { return segments_.back().endOffset(); }
 
-std::int64_t PartitionLog::append(std::span<const std::uint8_t> bytes, std::int32_t recordCount) {
+const ProducerBatch *PartitionLog::lastBatch(std::int64_t producerId) const noexcept {
+    const auto it = producers_.find(producerId);
+    return it == producers_.end() ? nullptr : &it->second;
+}
+
+std::int64_t PartitionLog::append(std::span<const std::uint8_t> bytes,
+                                  const protocol::RecordBatch &batch) {
+    const auto recordCount = batch.recordCount;
     if (bytes.size() > config_.maxBatchBytes) {
         throw std::length_error("Batch exceeds the partition size limit");
     }
@@ -105,7 +124,21 @@ std::int64_t PartitionLog::append(std::span<const std::uint8_t> bytes, std::int3
         createSegment(offset);
         active.seal();
     }
-    segments_.back().append(stored.data(), recordCount);
+    if (batch.producerId >= 0) {
+        // Allocate before writing so a successful append can always update the state.
+        const auto [entry, inserted] = producers_.try_emplace(batch.producerId);
+        try {
+            segments_.back().append(stored.data(), recordCount);
+        } catch (...) {
+            if (inserted) {
+                producers_.erase(entry);
+            }
+            throw;
+        }
+        entry->second = {batch.baseSequence, recordCount, offset};
+    } else {
+        segments_.back().append(stored.data(), recordCount);
+    }
     totalBytes_ += bytes.size();
     applyRetention();
     return offset;

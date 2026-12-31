@@ -67,7 +67,8 @@ void readFully(int fd, std::int64_t position, std::span<std::uint8_t> bytes) {
 } // namespace
 
 LogSegment::LogSegment(const std::filesystem::path &path, std::int64_t baseOffset,
-                       std::size_t maxBatchBytes, Mode mode, std::size_t indexIntervalBytes)
+                       std::size_t maxBatchBytes, Mode mode, std::size_t indexIntervalBytes,
+                       ProducerState &producers)
     : path_(path), endOffset_(baseOffset), maxBatchBytes_(maxBatchBytes),
       index_(indexIntervalBytes) {
     if (baseOffset < 0) {
@@ -79,7 +80,7 @@ LogSegment::LogSegment(const std::filesystem::path &path, std::int64_t baseOffse
     }
     file_.emplace(path, flags);
     try {
-        rebuildIndex(mode);
+        rebuildIndex(mode, producers);
     } catch (const std::exception &error) {
         throw std::runtime_error(path.string() + ": " + error.what());
     }
@@ -88,7 +89,7 @@ LogSegment::LogSegment(const std::filesystem::path &path, std::int64_t baseOffse
     }
 }
 
-void LogSegment::rebuildIndex(Mode mode) {
+void LogSegment::rebuildIndex(Mode mode, ProducerState &producers) {
     const auto fd = file_->get();
     struct stat status{};
     if (::fstat(fd, &status) != 0) {
@@ -136,6 +137,9 @@ void LogSegment::rebuildIndex(Mode mode) {
         const auto batch = protocol::decodeRecordBatch(bytes, endOffset_);
         if (endOffset_ > INT64_MAX - batch.recordCount) {
             throw std::overflow_error("Partition offset overflow");
+        }
+        if (batch.producerId >= 0) {
+            producers[batch.producerId] = {batch.baseSequence, batch.recordCount, endOffset_};
         }
         index_.add(endOffset_, fileSize_);
         fileSize_ += size;

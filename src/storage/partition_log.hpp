@@ -1,6 +1,7 @@
 #pragma once
 
 #include "log_segment.hpp"
+#include "protocol/record_batch.hpp"
 
 #include <deque>
 #include <optional>
@@ -28,8 +29,13 @@ class PartitionLog {
     [[nodiscard]] std::int64_t startOffset() const noexcept { return startOffset_; }
     [[nodiscard]] std::int64_t endOffset() const noexcept;
 
-    // The caller supplies a validated Kafka v2 batch and its record count.
-    std::int64_t append(std::span<const std::uint8_t> bytes, std::int32_t recordCount);
+    [[nodiscard]] const ProducerBatch *lastBatch(std::int64_t producerId) const noexcept;
+
+    // The caller supplies the validated Kafka v2 batch header.
+    std::int64_t append(std::span<const std::uint8_t> bytes, const protocol::RecordBatch &batch);
+    std::int64_t append(std::span<const std::uint8_t> bytes, std::int32_t recordCount) {
+        return append(bytes, protocol::RecordBatch{0, 0, -1, -1, -1, recordCount});
+    }
 
     // Return whole batches, starting with the batch containing offset.
     [[nodiscard]] std::vector<StoredBatch> read(std::int64_t offset, std::size_t maxBytes) const;
@@ -43,6 +49,7 @@ class PartitionLog {
     std::filesystem::path directory_;
     LogConfig config_;
     std::optional<FileDescriptor> directoryLock_;
+    ProducerState producers_;
     std::deque<LogSegment> segments_;
 };
 

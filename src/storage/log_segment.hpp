@@ -2,6 +2,7 @@
 
 #include "file_descriptor.hpp"
 #include "offset_index.hpp"
+#include "producer_state.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -22,7 +23,8 @@ class LogSegment {
   public:
     enum class Mode { Create, Active, Sealed };
     LogSegment(const std::filesystem::path &path, std::int64_t baseOffset,
-               std::size_t maxBatchBytes, Mode mode, std::size_t indexIntervalBytes);
+               std::size_t maxBatchBytes, Mode mode, std::size_t indexIntervalBytes,
+               ProducerState &producers);
     void seal() noexcept { file_.reset(); }
 
     [[nodiscard]] std::int64_t endOffset() const noexcept { return endOffset_; }
@@ -36,7 +38,7 @@ class LogSegment {
                                        std::vector<StoredBatch> &result) const;
 
   private:
-    void rebuildIndex(Mode mode);
+    void rebuildIndex(Mode mode, ProducerState &producers);
 
     std::filesystem::path path_;
     std::optional<FileDescriptor> file_;
