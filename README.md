@@ -33,6 +33,8 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
+See [Testing the V1 broker](docs/testing.md) for the seven failure scenarios and how to reproduce them.
+
 Add `-L unit` or `-L integration` to the CTest command to run one suite.
 To build only the broker, skip the Python setup and configure with
 `cmake -S . -B build -DBUILD_TESTING=OFF`.
