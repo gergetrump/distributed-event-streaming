@@ -351,3 +351,24 @@ def test_list_offsets_tracks_retention_and_restart(tmp_path):
         check_offsets(client, 2, 4)
         client.sendall(fetch_request(5, 2) + fetch_request(6, 4))
         expect_bytes(client, fetch_response(5, 4, SECOND) + fetch_response(6, 4))
+
+
+def test_broker_reserves_consumer_offsets_for_internal_use(tmp_path):
+    result = start_once(tmp_path, "--topic", "__consumer_offsets")
+    assert result.returncode == 1
+    assert "__consumer_offsets" in result.stderr
+    assert not (tmp_path / "__consumer_offsets-0").exists()
+
+
+def test_broker_recovers_internal_offsets_before_listening(tmp_path):
+    directory = tmp_path / "internal" / "__consumer_offsets-0"
+    directory.mkdir(parents=True)
+    segment = directory / "00000000000000000000.log"
+    segment.write_bytes(bytes(5))
+    assert start_once(tmp_path).returncode == 0
+    assert segment.read_bytes() == b""
+
+    # A valid price batch is not an offset commit.
+    segment.write_bytes(PRICES)
+    assert start_once(tmp_path).returncode == 1
+    assert segment.read_bytes() == PRICES

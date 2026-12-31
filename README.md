@@ -73,8 +73,9 @@ With `kcat`, use `-o beginning` to replay from the first retained record or
 `-o end` to wait for new records. Both work after old segments expire.
 
 Use uncompressed, non-idempotent producers. Consumers must select the
-partition explicitly and disable automatic commits.
-Fetch returns immediately, even when no records are available.
+partition explicitly and disable automatic commits. The broker reserves
+`__consumer_offsets` for internal storage. Clients cannot commit or retrieve
+offsets yet. Fetch returns immediately, even when no records are available.
 
 For transport tests, start the broker with `--framed-echo` for length-prefixed
 messages or `--raw-echo` for plain text.

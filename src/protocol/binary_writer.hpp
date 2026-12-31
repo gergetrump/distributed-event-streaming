@@ -17,6 +17,7 @@ class BinaryWriter {
     [[nodiscard]] std::vector<std::uint8_t> takeBytes() && { return std::move(bytes_); }
 
     void writeBool(bool value);
+    void writeByte(std::uint8_t value);
     void writeBytes(std::span<const std::uint8_t> bytes);
     void writeInt16(std::int16_t value);
     void writeInt32(std::int32_t value);

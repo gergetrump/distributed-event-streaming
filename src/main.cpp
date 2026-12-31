@@ -76,6 +76,9 @@ int main(int argc, char **argv) {
         for (auto topic : topics) {
             broker.addTopic(topic);
         }
+        if (!framed_echo && !config.raw_echo) {
+            broker.offsets.emplace(broker.dataDir, broker.logConfig);
+        }
         TcpServer::Handler handler = [&broker](const TcpServer::Bytes &request) {
             return protocol::handleRequest(request, broker);
         };

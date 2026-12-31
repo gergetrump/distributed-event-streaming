@@ -32,6 +32,7 @@ target_compile_options(codec PRIVATE -Wall -Wextra -Wpedantic)
 
 add_library(storage STATIC
     src/storage/log_segment.cpp
+    src/storage/offset_store.cpp
     src/storage/partition_log.cpp
 )
 target_include_directories(storage PUBLIC src)
@@ -78,6 +79,7 @@ if(BUILD_TESTING)
         tests/unit/protocol/request_header_test.cpp
         tests/unit/protocol/request_handler_test.cpp
         tests/unit/storage/offset_index_test.cpp
+        tests/unit/storage/offset_store_test.cpp
         tests/unit/storage/partition_log_test.cpp
     )
     target_link_libraries(broker_tests PRIVATE protocol crc32c GTest::gtest_main)

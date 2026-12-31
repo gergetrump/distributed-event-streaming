@@ -2,6 +2,7 @@
 
 #include "binary_reader.hpp"
 #include "binary_writer.hpp"
+#include "storage/offset_store.hpp"
 #include "storage/partition_log.hpp"
 
 #include <cstddef>
@@ -9,6 +10,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -23,6 +25,7 @@ struct BrokerMetadata {
     std::size_t maxFrameBytes = INT32_MAX;
     std::filesystem::path dataDir = "data";
     storage::LogConfig logConfig{};
+    std::optional<storage::OffsetStore> offsets;
 
     void addTopic(std::string_view name);
 };

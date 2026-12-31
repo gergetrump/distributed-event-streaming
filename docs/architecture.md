@@ -95,6 +95,18 @@ Consumers can use `ListOffsets` v2 to find the first retained offset
 holds offsets 4 through 7, these return 4 and 8. The broker reads both
 positions from the partition log. Timestamp queries return `INVALID_REQUEST`.
 
+## Consumer offset storage
+
+The broker opens `internal/__consumer_offsets-0` under the data directory
+before accepting requests. Each commit appends one record keyed by group,
+topic and partition. Its value is the next offset to read. A hash map
+holds the most recent commit for each key, including resets to zero.
+
+On restart, the broker rebuilds the map by replaying the internal log in
+order. Size-based retention is disabled here because an old segment might
+hold a group's only commit. Until compaction is added, the log grows with
+every commit. The Kafka commit and retrieval APIs are still pending.
+
 ## Kafka compatibility
 
 V1 targets the Kafka APIs needed for topic discovery and creation,

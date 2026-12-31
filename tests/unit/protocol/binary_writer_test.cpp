@@ -170,3 +170,10 @@ TEST(BinaryWriter, WritesSigned64BitOffsets) {
     const std::uint8_t expected[]{1, 2, 3, 4, 5, 6, 7, 8, 255, 255, 255, 255, 255, 255, 255, 255};
     EXPECT_TRUE(std::ranges::equal(writer.data(), expected));
 }
+
+TEST(BinaryWriter, WritesAByteWithoutVarintEncoding) {
+    protocol::BinaryWriter writer;
+    writer.writeByte(0xff);
+    const std::uint8_t expected[]{0xff};
+    EXPECT_TRUE(std::ranges::equal(writer.data(), expected));
+}

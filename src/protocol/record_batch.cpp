@@ -1,22 +1,22 @@
 #include "record_batch.hpp"
 #include "binary_reader.hpp"
+#include "binary_writer.hpp"
 
 #include <crc32c/crc32c.h>
 
 #include <algorithm>
+#include <chrono>
 #include <stdexcept>
 
 namespace protocol {
 namespace {
 
-void skipNullableBytes(BinaryReader &reader) {
+std::span<const std::uint8_t> readNullableBytes(BinaryReader &reader) {
     const auto length = reader.readVarint();
     if (length < -1) {
         throw std::invalid_argument("Invalid nullable record field length");
     }
-    if (length >= 0) {
-        reader.readBytes(length);
-    }
+    return length < 0 ? std::span<const std::uint8_t>{} : reader.readBytes(length);
 }
 
 std::size_t readRecordLength(BinaryReader &reader) {
@@ -28,7 +28,7 @@ std::size_t readRecordLength(BinaryReader &reader) {
 }
 
 std::int64_t readRecord(std::span<const std::uint8_t> bytes, std::int32_t index,
-                        std::int64_t baseTimestamp) {
+                        std::int64_t baseTimestamp, RecordView *fields = nullptr) {
     BinaryReader record(bytes);
     if (record.readByte() != 0) {
         throw std::invalid_argument("Unsupported record attributes");
@@ -41,8 +41,11 @@ std::int64_t readRecord(std::span<const std::uint8_t> bytes, std::int32_t index,
     if (record.readVarint() != index) {
         throw std::invalid_argument("Non-sequential record offset");
     }
-    skipNullableBytes(record); // key
-    skipNullableBytes(record); // value
+    const auto key = readNullableBytes(record);
+    const auto value = readNullableBytes(record);
+    if (fields) {
+        *fields = {key, value};
+    }
 
     const auto headers = record.readVarint();
     if (headers < 0) {
@@ -54,7 +57,7 @@ std::int64_t readRecord(std::span<const std::uint8_t> bytes, std::int32_t index,
             throw std::invalid_argument("Invalid header key length");
         }
         record.readBytes(keyLength);
-        skipNullableBytes(record);
+        readNullableBytes(record);
     }
     if (record.remaining() != 0) {
         throw std::invalid_argument("Trailing bytes in record");
@@ -117,6 +120,30 @@ RecordBatch readMetadata(BinaryReader &reader) {
     return batch;
 }
 
+RecordBatch decodeBatch(std::span<const std::uint8_t> bytes, std::int64_t expectedOffset,
+                        RecordView *fields) {
+    try {
+        BinaryReader reader(bytes);
+        checkHeader(reader, bytes, expectedOffset);
+        const auto batch = readMetadata(reader);
+        if (fields && batch.recordCount != 1) {
+            throw std::invalid_argument("Expected a single record");
+        }
+        auto maxTimestamp = batch.baseTimestamp;
+        for (std::int32_t i = 0; i < batch.recordCount; ++i) {
+            const auto record = reader.readBytes(readRecordLength(reader));
+            maxTimestamp =
+                std::max(maxTimestamp, readRecord(record, i, batch.baseTimestamp, fields));
+        }
+        if (reader.remaining() != 0 || maxTimestamp != batch.maxTimestamp) {
+            throw std::invalid_argument("Records do not match batch header");
+        }
+        return batch;
+    } catch (const std::out_of_range &) {
+        throw std::invalid_argument("Truncated record batch");
+    }
+}
+
 } // namespace
 
 void validateIncompleteBatch(std::span<const std::uint8_t> bytes, std::size_t declaredSize) {
@@ -168,22 +195,54 @@ void validateIncompleteBatch(std::span<const std::uint8_t> bytes, std::size_t de
 }
 
 RecordBatch decodeRecordBatch(std::span<const std::uint8_t> bytes, std::int64_t expectedOffset) {
-    try {
-        BinaryReader reader(bytes);
-        checkHeader(reader, bytes, expectedOffset);
-        const auto batch = readMetadata(reader);
-        auto maxTimestamp = batch.baseTimestamp;
-        for (std::int32_t i = 0; i < batch.recordCount; ++i) {
-            const auto record = reader.readBytes(readRecordLength(reader));
-            maxTimestamp = std::max(maxTimestamp, readRecord(record, i, batch.baseTimestamp));
-        }
-        if (reader.remaining() != 0 || maxTimestamp != batch.maxTimestamp) {
-            throw std::invalid_argument("Records do not match batch header");
-        }
-        return batch;
-    } catch (const std::out_of_range &) {
-        throw std::invalid_argument("Truncated record batch");
+    return decodeBatch(bytes, expectedOffset, nullptr);
+}
+
+RecordView decodeSingleRecordBatch(std::span<const std::uint8_t> bytes,
+                                   std::int64_t expectedOffset) {
+    RecordView fields;
+    decodeBatch(bytes, expectedOffset, &fields);
+    return fields;
+}
+
+std::vector<std::uint8_t> encodeSingleRecordBatch(RecordView record) {
+    // All lengths are nonnegative, so their ZigZag encoding is twice the length.
+    constexpr std::size_t maxPayload = INT32_MAX - 80;
+    if (record.key.size() > maxPayload || record.value.size() > maxPayload - record.key.size()) {
+        throw std::length_error("Record too large");
     }
+    BinaryWriter body;
+    body.writeByte(0);           // attributes
+    body.writeUnsignedVarint(0); // timestamp delta
+    body.writeUnsignedVarint(0); // offset delta
+    body.writeUnsignedVarint(record.key.size() * 2);
+    body.writeBytes(record.key);
+    body.writeUnsignedVarint(record.value.size() * 2);
+    body.writeBytes(record.value);
+    body.writeUnsignedVarint(0); // headers
+
+    using namespace std::chrono;
+    const auto now = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+    BinaryWriter covered;
+    covered.writeInt16(0); // attributes
+    covered.writeInt32(0); // last offset delta
+    covered.writeInt64(now);
+    covered.writeInt64(now);
+    covered.writeInt64(-1); // producer ID
+    covered.writeInt16(-1); // producer epoch
+    covered.writeInt32(-1); // base sequence
+    covered.writeInt32(1);  // record count
+    covered.writeUnsignedVarint(body.size() * 2);
+    covered.writeBytes(body.data());
+
+    BinaryWriter batch;
+    batch.writeInt64(0);
+    batch.writeInt32(9 + covered.size()); // leader epoch, magic, CRC and payload
+    batch.writeInt32(0);
+    batch.writeByte(2); // magic
+    batch.writeInt32(crc32c::Crc32c(covered.data().data(), covered.size()));
+    batch.writeBytes(covered.data());
+    return std::move(batch).takeBytes();
 }
 
 } // namespace protocol

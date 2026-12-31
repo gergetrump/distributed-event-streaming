@@ -54,6 +54,9 @@ bool validTopicName(std::string_view name) {
 }
 
 void BrokerMetadata::addTopic(std::string_view name) {
+    if (name == "__consumer_offsets") {
+        throw std::invalid_argument("__consumer_offsets is reserved for the broker");
+    }
     if (!validTopicName(name)) {
         throw std::invalid_argument("Invalid topic name: " + std::string(name));
     }

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <span>
 #include <stdexcept>
+#include <vector>
 
 namespace protocol {
 
@@ -19,6 +20,15 @@ struct RecordBatch {
     std::int32_t baseSequence;
     std::int32_t recordCount;
 };
+
+struct RecordView {
+    std::span<const std::uint8_t> key;
+    std::span<const std::uint8_t> value;
+};
+
+[[nodiscard]] std::vector<std::uint8_t> encodeSingleRecordBatch(RecordView record);
+[[nodiscard]] RecordView decodeSingleRecordBatch(std::span<const std::uint8_t> bytes,
+                                                 std::int64_t expectedOffset);
 
 // Producers send base offset zero. Stored batches must match the next log offset.
 // Throws std::invalid_argument for malformed or unsupported input.

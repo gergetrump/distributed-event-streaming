@@ -14,6 +14,8 @@ template <typename T> void BinaryWriter::writeInteger(T value) {
 
 void BinaryWriter::writeBool(bool value) { bytes_.push_back(value); }
 
+void BinaryWriter::writeByte(std::uint8_t value) { bytes_.push_back(value); }
+
 void BinaryWriter::writeBytes(std::span<const std::uint8_t> bytes) {
     bytes_.insert(bytes_.end(), bytes.begin(), bytes.end());
 }
