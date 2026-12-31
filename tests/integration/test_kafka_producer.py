@@ -7,8 +7,12 @@ from ack_proxy import drop_first_ack
 from helpers import broker, expect_bytes, fetch_request, fetch_response, produce_response
 
 
-@pytest.mark.parametrize("idempotent", [False, True], ids=["ordinary", "retry-lost-ack"])
-def test_kafka_producer_delivers_prices_in_order(idempotent):
+@pytest.mark.parametrize("idempotent, batch_size", [
+    pytest.param(False, 1, id="ordinary"),
+    pytest.param(True, 1, id="retry-single"),
+    pytest.param(True, 2, id="retry-batch"),
+])
+def test_kafka_producer_delivers_prices_in_order(idempotent, batch_size):
     with broker("--topic", "prices") as connect, connect() as client:
         address = "127.0.0.1:%d" % client.getpeername()[1]
         config = {
@@ -16,6 +20,8 @@ def test_kafka_producer_delivers_prices_in_order(idempotent):
             "compression.type": "none",
             "message.timeout.ms": 3000,
         }
+        if batch_size > 1:
+            config["linger.ms"] = 200
         if idempotent:
             config["max.in.flight.requests.per.connection"] = 1
 
@@ -28,12 +34,14 @@ def test_kafka_producer_delivers_prices_in_order(idempotent):
         replies = []
         route = drop_first_ack(connect, replies) if idempotent else nullcontext(address)
         with route as endpoint, Producer({**config, "bootstrap.servers": endpoint}) as producer:
-            for price in prices:
-                producer.produce("prices", price, partition=0, on_delivery=delivery)
+            for start in range(0, len(prices), batch_size):
+                for price in prices[start:start + batch_size]:
+                    producer.produce("prices", price, partition=0, on_delivery=delivery)
                 assert producer.flush(4) == 0
         if idempotent:
-            assert len(replies) == 4
-            for (correlation, response), offset in zip(replies, [0, 0, 1, 2]):
+            # The first reply was dropped. Its retry must return the same base offset.
+            expected = [0, 0, 1, 2] if batch_size == 1 else [0, 0, 2]
+            for (correlation, response), offset in zip(replies, expected, strict=True):
                 assert response == produce_response(correlation, offset)
         assert [error for error, _ in delivered] == [None] * 3
         assert [message.offset() for _, message in delivered] == [0, 1, 2]

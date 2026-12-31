@@ -1,4 +1,5 @@
 import resource
+import signal
 import socket
 import struct
 import subprocess
@@ -46,12 +47,30 @@ def test_only_one_broker_can_append_to_a_segment(tmp_path):
     assert start_once(tmp_path).returncode == 0
 
 
-@pytest.mark.parametrize("sequenced", [False, True])
-def test_failed_partial_append_preserves_previous_batch_and_offset(tmp_path, sequenced):
+@pytest.mark.parametrize("sequenced, restart, roll", [
+    pytest.param(False, False, False, id="ordinary"),
+    pytest.param(True, False, False, id="idempotent"),
+    pytest.param(True, True, False, id="restart"),
+    pytest.param(True, True, True, id="restart-after-roll"),
+])
+def test_failed_partial_append_preserves_previous_batch_and_offset(tmp_path, sequenced, restart, roll):
     first = sequenced_prices(0) if sequenced else PRICES
     second = sequenced_prices(2) if sequenced else PRICES
-    options = ["--topic", "prices", "--data-dir", tmp_path, "--port", "0"]
-    with subprocess.Popen([BROKER, *options], stdout=subprocess.PIPE, text=True) as process:
+    options = ["--topic", "prices", "--data-dir", tmp_path]
+    if roll:
+        options.extend(["--segment-bytes", str(len(first))])
+
+    def retry(client):
+        client.sendall(fetch_request(3, 0))
+        expect_bytes(client, fetch_response(3, 2, first))
+        client.sendall(produce_request(4, second))
+        expect_bytes(client, produce_response(4, 2))
+        client.sendall(fetch_request(5, 0))
+        expected = first + struct.pack(">q", 2) + second[8:]
+        expect_bytes(client, fetch_response(5, 4, expected))
+
+    with subprocess.Popen([BROKER, "--port", "0", *options], stdout=subprocess.PIPE,
+                          text=True) as process:
         try:
             port = int(process.stdout.readline().strip().split(":")[-1])
             with socket.create_connection(("127.0.0.1", port), timeout=3) as client:
@@ -60,19 +79,28 @@ def test_failed_partial_append_preserves_previous_batch_and_offset(tmp_path, seq
                 client.sendall(produce_request(1, first))
                 expect_bytes(client, produce_response(1, 0))
 
-                cap = len(PRICES) + 10
+                # Allow only the first ten bytes of the second batch to reach the file.
+                cap = 10 if roll else len(first) + 10
                 limits = resource.prlimit(process.pid, resource.RLIMIT_FSIZE)
                 resource.prlimit(process.pid, resource.RLIMIT_FSIZE, (cap, limits[1]))
                 client.sendall(produce_request(2, second))
                 expect_bytes(client, produce_response(2, -1, error=56))
                 resource.prlimit(process.pid, resource.RLIMIT_FSIZE, limits)
-                client.sendall(produce_request(3, second))
-                expect_bytes(client, produce_response(3, 2))
-                client.sendall(fetch_request(4, 2))
-                expect_bytes(client, fetch_response(4, 4, struct.pack(">q", 2) + second[8:]))
+                if restart:
+                    client.sendall(fetch_request(3, 0))
+                    expect_bytes(client, fetch_response(3, 2, first))
+                    process.kill()
+                    assert process.wait(timeout=3) == -signal.SIGKILL
+                else:
+                    retry(client)
         finally:
-            process.terminate()
-            process.wait(timeout=3)
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=3)
+
+    if restart:
+        with broker(*options) as connect, connect() as client:
+            retry(client)
     assert start_once(tmp_path).returncode == 0
 
 
