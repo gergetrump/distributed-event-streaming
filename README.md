@@ -10,7 +10,7 @@ Kafka clients can publish, read and replay records on one broker.
 The broker advertises `ApiVersions` (v0–4), `Metadata` (v7), `Produce` (v7),
 basic `Fetch` (v4), `ListOffsets` (v2, earliest and latest only),
 `FindCoordinator` (v2, consumer groups only), `OffsetCommit` (v5),
-`OffsetFetch` (v4) and `InitProducerId` (v1, non-transactional).
+`OffsetFetch` (v4), `CreateTopics` (v4) and `InitProducerId` (v1, non-transactional).
 Consumers assign partitions manually.
 Acknowledged records and committed offsets survive a broker process crash.
 
@@ -54,9 +54,20 @@ kcat -b 127.0.0.1:9092 -t prices -p 0 -C -o 0 -c 2 -f '%o %s\n'
 # 1 65010
 ```
 
-Stop the broker with Ctrl+C and restart it with the same command. Run the
+Stop the broker with Ctrl+C and restart it with `./build/broker --data-dir ./data`.
+The broker reopens existing topics without `--topic`. Run the
 consumer again to replay both records. Use `-o 1 -c 1` to read only the
 second record. The next price gets offset 2.
+
+To add a topic while the broker is running, use a Kafka admin client.
+With the test dependencies installed, run this in the virtual environment.
+
+```python
+from confluent_kafka.admin import AdminClient, NewTopic
+
+admin = AdminClient({"bootstrap.servers": "127.0.0.1:9092"})
+admin.create_topics([NewTopic("quotes", 1, 1)])["quotes"].result(timeout=5)
+```
 
 Each partition stores batches in segment files named after their first offset,
 such as `data/prices-0/00000000000000000000.log`. The broker starts a new file
@@ -69,7 +80,7 @@ acknowledged records.
 
 Retention is off by default. Setting `--retention-bytes` **permanently deletes
 old segments** on startup and after writes, even if a consumer is behind.
-The limit applies separately to each partition. The active segment stays
+The limit applies to every partition in the data directory, including rediscovered topics. The active segment stays
 even if it exceeds the limit. For example, `--segment-bytes 1048576
 --retention-bytes 10485760` targets 10 MiB per partition with 1 MiB segments.
 Remaining offsets stay unchanged. Fetching an expired offset returns
@@ -100,7 +111,7 @@ messages or `--raw-echo` for plain text.
 | Option | Default | Meaning |
 |---|---:|---|
 | `--port` | 9092 | Loopback port. Use 0 to choose a free port. |
-| `--topic` | None | Topic to advertise at startup. Repeat for more topics. |
+| `--topic` | None | Create or open a topic at startup. Repeat for more topics. |
 | `--data-dir` | `./data` | Root directory for partition logs. |
 | `--max-connections` | 128 | Maximum active clients |
 | `--max-frame-bytes` | 1048576 | Maximum payload size |

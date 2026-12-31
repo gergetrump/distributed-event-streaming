@@ -22,12 +22,25 @@ while it waits. A slow reader holds its reply but frees the worker slot.
 The connection and frame limits bound how much data can accumulate.
 
 The worker handles `ApiVersions`, `Metadata`, `Produce`, `Fetch`, `ListOffsets`,
-`FindCoordinator`, `OffsetCommit`, `OffsetFetch` and `InitProducerId`.
-Each topic configured at startup has one partition log for partition 0.
+`FindCoordinator`, `OffsetCommit`, `OffsetFetch`, `CreateTopics` and `InitProducerId`.
 
 One worker can check for retries, assign offsets and append batches without
 locking each partition. The trade-off is that a slow disk read on one topic
 can delay writes to another.
+
+## Topic creation and discovery
+
+`CreateTopics` v4 accepts one partition and one replica, or the broker
+default (`-1`) for either. Manual replica assignments and per-topic
+configuration are unsupported. The worker parses the whole request
+before creating any topics. Each topic gets its own result.
+Validation-only requests leave the disk unchanged.
+
+The first segment identifies a topic even before its first write.
+On restart the broker opens `<topic>-0` directories containing a segment
+or producer snapshot. It validates each log before serving requests.
+Omitting `--topic` leaves existing topics available. Metadata requests
+never create topics.
 
 ## Following a record
 

@@ -29,6 +29,8 @@ struct BrokerMetadata {
     std::optional<storage::OffsetStore> offsets;
     std::optional<storage::ProducerIdAllocator> producerIds;
 
+    [[nodiscard]] std::filesystem::path topicDirectory(std::string_view name) const;
+    void discoverTopics();
     void addTopic(std::string_view name);
 };
 

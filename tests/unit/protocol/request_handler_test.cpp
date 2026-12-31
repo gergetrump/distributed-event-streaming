@@ -27,9 +27,10 @@ TEST(ResponseHeader, AddsTagsOnlyForFlexibleApisOtherThanApiVersions) {
 TEST(ApiVersions, AdvertisesOnlyImplementedVersionsInClassicResponses) {
     protocol::BrokerMetadata broker{};
     Bytes request{0, 18, 0, 0, 0x12, 0x34, 0x56, 0x78, 0xff, 0xff};
-    Bytes expected{0x12, 0x34, 0x56, 0x78, 0, 0, 0, 0, 0, 9,  0, 0, 0, 7, 0, 7,  0, 1, 0, 4, 0, 4,
-                   0,    2,    0,    2,    0, 2, 0, 3, 0, 7,  0, 7, 0, 8, 0, 5,  0, 5, 0, 9, 0, 4,
-                   0,    4,    0,    10,   0, 2, 0, 2, 0, 18, 0, 0, 0, 4, 0, 22, 0, 1, 0, 1};
+    Bytes expected{0x12, 0x34, 0x56, 0x78, 0, 0,  0, 0, 0, 10, 0, 0,  0, 7, 0, 7, 0, 1,
+                   0,    4,    0,    4,    0, 2,  0, 2, 0, 2,  0, 3,  0, 7, 0, 7, 0, 8,
+                   0,    5,    0,    5,    0, 9,  0, 4, 0, 4,  0, 10, 0, 2, 0, 2, 0, 18,
+                   0,    0,    0,    4,    0, 19, 0, 4, 0, 4,  0, 22, 0, 1, 0, 1};
     EXPECT_EQ(protocol::handleRequest(request, broker), expected);
 
     expected.insert(expected.end(), 4, 0);
@@ -43,10 +44,11 @@ TEST(ApiVersions, SkipsUnknownTagsAndEncodesFlexibleResponses) {
     protocol::BrokerMetadata broker{};
     Bytes request{0,    18, 0,   3,   0xff, 0xff, 0xff, 0xff, 0,   0, 1, 2, 1,
                   0xaa, 4,  'a', '-', 'b',  4,    '1',  '.',  '0', 1, 5, 1, 0xbb};
-    const Bytes expected{0xff, 0xff, 0xff, 0xff, 0, 0, 10, 0,  0, 0, 7, 0, 7,  0, 0, 1, 0, 4, 0,
-                         4,    0,    0,    2,    0, 2, 0,  2,  0, 0, 3, 0, 7,  0, 7, 0, 0, 8, 0,
-                         5,    0,    5,    0,    0, 9, 0,  4,  0, 4, 0, 0, 10, 0, 2, 0, 2, 0, 0,
-                         18,   0,    0,    0,    4, 0, 0,  22, 0, 1, 0, 1, 0,  0, 0, 0, 0, 0};
+    const Bytes expected{0xff, 0xff, 0xff, 0xff, 0, 0, 11, 0, 0, 0, 7, 0, 7, 0,  0, 1, 0,
+                         4,    0,    4,    0,    0, 2, 0,  2, 0, 2, 0, 0, 3, 0,  7, 0, 7,
+                         0,    0,    8,    0,    5, 0, 5,  0, 0, 9, 0, 4, 0, 4,  0, 0, 10,
+                         0,    2,    0,    2,    0, 0, 18, 0, 0, 0, 4, 0, 0, 19, 0, 4, 0,
+                         4,    0,    0,    22,   0, 1, 0,  1, 0, 0, 0, 0, 0, 0};
     EXPECT_EQ(protocol::handleRequest(request, broker), expected);
     request[3] = 4;
     EXPECT_EQ(protocol::handleRequest(request, broker), expected);
@@ -83,7 +85,7 @@ TEST(ApiVersions, RejectsIncompleteBodiesAndTrailingData) {
     EXPECT_THROW(protocol::handleRequest(request, broker), std::invalid_argument);
 }
 
-TEST(RequestHandler, RejectsUnimplementedApis) {
+TEST(CreateTopics, RejectsUnsupportedVersions) {
     protocol::BrokerMetadata broker{};
     const Bytes createTopics{0, 19, 0, 0, 0, 0, 0, 1, 0, 0};
     EXPECT_THROW(protocol::handleRequest(createTopics, broker), std::invalid_argument);
@@ -382,4 +384,27 @@ TEST(InitProducerId, ValidatesTheEntireRequestAndResponseLimitBeforeAllocation) 
     Bytes expected(20, 0);
     expected[3] = 42;
     EXPECT_EQ(protocol::handleRequest(request, broker), expected);
+}
+
+TEST(CreateTopics, ChecksFullRequestAndResponseLimitBeforeCreatingTopics) {
+    TempDir dir;
+    protocol::BrokerMetadata broker{};
+    broker.dataDir = dir.path;
+    Bytes request{0, 19, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 'x', 0,
+                  0, 0,  1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,   0};
+    for (std::size_t length = 10; length < request.size(); ++length) {
+        EXPECT_THROW(protocol::handleRequest(std::span{request}.first(length), broker),
+                     std::out_of_range);
+    }
+    request.push_back(0);
+    EXPECT_THROW(protocol::handleRequest(request, broker), std::invalid_argument);
+    request.pop_back();
+    broker.maxFrameBytes = 18;
+    EXPECT_THROW(protocol::handleRequest(request, broker), std::length_error);
+    EXPECT_TRUE(broker.topics.empty());
+    EXPECT_TRUE(std::filesystem::is_empty(dir.path));
+    broker.maxFrameBytes = 19;
+    const Bytes expected{0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 'x', 0, 0, 0xff, 0xff};
+    EXPECT_EQ(protocol::handleRequest(request, broker), expected);
+    EXPECT_TRUE(broker.topics.contains("x"));
 }

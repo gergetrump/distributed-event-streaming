@@ -53,6 +53,32 @@ bool validTopicName(std::string_view name) {
            });
 }
 
+std::filesystem::path BrokerMetadata::topicDirectory(std::string_view name) const {
+    return dataDir / (std::string(name) + "-0");
+}
+
+void BrokerMetadata::discoverTopics() {
+    for (const auto &entry : std::filesystem::directory_iterator(dataDir)) {
+        const auto directory = entry.path().filename().string();
+        if (!directory.ends_with("-0") || !std::filesystem::is_directory(entry.symlink_status())) {
+            continue;
+        }
+        const auto name = directory.substr(0, directory.size() - 2);
+        if (!validTopicName(name) || name == "__consumer_offsets" || topics.contains(name)) {
+            continue;
+        }
+        for (const auto &file : std::filesystem::directory_iterator(entry.path())) {
+            const auto filename = file.path().filename().string();
+            const bool segment = filename.size() == 24 && filename.ends_with(".log") &&
+                                 filename.find_first_not_of("0123456789") == 20;
+            if (segment || filename == storage::producerSnapshot) {
+                addTopic(name);
+                break;
+            }
+        }
+    }
+}
+
 void BrokerMetadata::addTopic(std::string_view name) {
     if (name == "__consumer_offsets") {
         throw std::invalid_argument("__consumer_offsets is reserved for the broker");
@@ -62,7 +88,7 @@ void BrokerMetadata::addTopic(std::string_view name) {
     }
     auto config = logConfig;
     config.maxBatchBytes = maxFrameBytes;
-    topics.try_emplace(std::string(name), dataDir / (std::string(name) + "-0"), config);
+    topics.try_emplace(std::string(name), topicDirectory(name), config);
 }
 
 void writeBrokerEndpoint(BinaryWriter &writer, const BrokerMetadata &broker) {
