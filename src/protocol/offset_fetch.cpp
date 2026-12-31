@@ -1,5 +1,6 @@
 #include "offset_fetch.hpp"
 #include "partition_request.hpp"
+#include "request_limits.hpp"
 
 #include <stdexcept>
 #include <utility>
@@ -65,9 +66,10 @@ void handleOffsetFetch(BinaryReader &reader, BinaryWriter &writer, const BrokerM
 
     checkSize(responseOverhead, broker);
     writer.writeInt32(0); // throttle time
-    if (group->empty() || !broker.offsets) {
+    const bool validGroup = validGroupId(*group);
+    if (!validGroup || !broker.offsets) {
         writer.writeInt32(0);
-        writer.writeInt16(group->empty() ? invalidGroupId : coordinatorNotAvailable);
+        writer.writeInt16(validGroup ? coordinatorNotAvailable : invalidGroupId);
         return;
     }
     if (all) {

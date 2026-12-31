@@ -1,4 +1,5 @@
 #include "metadata.hpp"
+#include "request_limits.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -115,8 +116,8 @@ void writeBrokerEndpoint(BinaryWriter &writer, const BrokerMetadata &broker) {
 
 void handleMetadata(BinaryReader &reader, BinaryWriter &writer, const BrokerMetadata &broker) {
     const auto count = reader.readInt32();
-    if (count < -1) {
-        throw std::invalid_argument("Invalid Metadata topic count");
+    if (count != -1) {
+        checkEntryCount(count);
     }
 
     writer.writeInt32(0); // throttle time

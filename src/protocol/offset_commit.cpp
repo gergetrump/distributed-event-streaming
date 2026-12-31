@@ -1,5 +1,6 @@
 #include "offset_commit.hpp"
 #include "partition_request.hpp"
+#include "request_limits.hpp"
 
 #include <stdexcept>
 #include <system_error>
@@ -60,7 +61,7 @@ void handleOffsetCommit(BinaryReader &reader, BinaryWriter &writer, BrokerMetada
     }
 
     std::int16_t groupError = 0;
-    if (group->empty()) {
+    if (!validGroupId(*group)) {
         groupError = invalidGroupId;
     } else if (generation != -1) {
         groupError = illegalGeneration;

@@ -1,4 +1,5 @@
 #include "create_topics.hpp"
+#include "request_limits.hpp"
 
 #include <map>
 #include <optional>
@@ -23,11 +24,10 @@ struct Topic {
     std::int16_t error;
 };
 
-std::int32_t arraySize(BinaryReader &reader) {
+std::int32_t arraySize(BinaryReader &reader, std::int32_t &remaining) {
     const auto count = reader.readInt32();
-    if (count < 0) {
-        throw std::invalid_argument("Negative CreateTopics array size");
-    }
+    checkEntryCount(count, remaining);
+    remaining -= count;
     return count;
 }
 
@@ -39,16 +39,16 @@ std::string_view requiredString(BinaryReader &reader) {
     return *value;
 }
 
-Topic readTopic(BinaryReader &reader) {
+Topic readTopic(BinaryReader &reader, std::int32_t &remaining) {
     const auto name = requiredString(reader);
     const auto partitions = reader.readInt32();
     const auto replicas = reader.readInt16();
-    const auto assignments = arraySize(reader);
+    const auto assignments = arraySize(reader, remaining);
     for (std::int32_t i = 0; i < assignments; ++i) {
         reader.readInt32();
-        reader.readBytes(static_cast<std::size_t>(arraySize(reader)) * 4);
+        reader.readBytes(static_cast<std::size_t>(arraySize(reader, remaining)) * 4);
     }
-    const auto configs = arraySize(reader);
+    const auto configs = arraySize(reader, remaining);
     for (std::int32_t i = 0; i < configs; ++i) {
         requiredString(reader);
         reader.readNullableString();
@@ -74,12 +74,14 @@ Topic readTopic(BinaryReader &reader) {
 } // namespace
 
 void handleCreateTopics(BinaryReader &reader, BinaryWriter &writer, BrokerMetadata &broker) {
-    const auto count = arraySize(reader);
+    const auto count = reader.readInt32();
+    checkEntryCount(count);
+    auto remaining = maxRequestEntries;
     std::vector<Topic> topics;
     std::map<std::string_view, std::size_t> first;
     std::size_t responseSize = 12;
     for (std::int32_t i = 0; i < count; ++i) {
-        auto topic = readTopic(reader);
+        auto topic = readTopic(reader, remaining);
         const auto [it, inserted] = first.try_emplace(topic.name, topics.size());
         if (!inserted) {
             topics[it->second].error = topic.error = invalidRequest;

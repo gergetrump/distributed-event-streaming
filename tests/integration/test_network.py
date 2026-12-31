@@ -312,3 +312,24 @@ def test_find_coordinator_returns_the_bound_broker_for_each_group():
             client.sendall(frame(header + struct.pack(">h", len(group)) + group + b"\x00"))
             response = struct.pack(">iihhih9si", correlation, 0, 0, -1, 1, 9, b"127.0.0.1", port)
             expect_bytes(client, frame(response))
+
+
+def test_duplicate_produce_and_fetch_partitions_do_not_change_the_log():
+    produce = struct.pack(">hhihhhii", 0, 7, 1, -1, -1, 1, 5000, 2)
+    fetch = struct.pack(">hhihiiiiBi", 1, 4, 2, -1, -1, 100, 1, 1024, 0, 2)
+    partition = struct.pack(">h6siiqi", 6, b"prices", 1, 0, 0, 1024)
+    with broker("--topic", "prices") as connect:
+        for request in [produce + produce_topic(b"prices") * 2, fetch + partition * 2]:
+            with connect() as client:
+                client.sendall(frame(request))
+                assert client.recv(1) == b""
+        with connect() as client:
+            client.sendall(fetch_request(3, 0))
+            expect_bytes(client, fetch_response(3, 0))
+
+
+def test_metadata_rejects_excess_explicit_entries():
+    with broker() as connect, connect() as client:
+        header = struct.pack(">hhihi", 3, 7, 42, -1, 101)
+        client.sendall(frame(header + struct.pack(">h3s", 3, b"btc") * 101 + b"\x00"))
+        assert client.recv(1) == b""

@@ -162,3 +162,56 @@ def test_offset_fetch_preserves_expired_positions_and_marks_missing_commits():
         ]))
         client.sendall(fetch_request(3, 1))
         expect_bytes(client, fetch_response(3, 4, error=1))
+
+
+@pytest.mark.parametrize("topics", [
+    [(b"prices", [(0, 7, None), (0, 8, None)])],
+    [(b"prices", [(0, 7, None)]), (b"prices", [(0, 8, None)])],
+])
+def test_duplicate_partition_rejects_entire_commit(topics):
+    with broker("--topic", "prices") as connect:
+        with connect() as client:
+            client.sendall(commit_request(topics))
+            assert client.recv(1) == b""
+        with connect() as client:
+            client.sendall(offset_fetch_request(b"analytics", None))
+            expect_bytes(client, offset_fetch_response([]))
+
+
+def test_partition_limit_counts_all_topics_before_committing():
+    with broker("--topic", "prices", "--topic", "trades") as connect:
+        first = (b"prices", [(0, 7, None)])
+        others = [(i, 8, None) for i in range(100)]
+        with connect() as client:
+            client.sendall(commit_request([first, (b"trades", others)]))
+            assert client.recv(1) == b""
+        with connect() as client:
+            client.sendall(offset_fetch_request(b"analytics", None))
+            expect_bytes(client, offset_fetch_response([]))
+            client.sendall(commit_request([first, (b"trades", others[:99])]))
+            expect_bytes(client, commit_response([
+                (b"prices", [(0, 0)]),
+                (b"trades", [(0, 0)] + [(i, 3) for i in range(1, 99)]),
+            ]))
+
+
+def test_group_id_limit_in_bytes_across_group_apis():
+    with broker("--topic", "prices") as connect, connect() as client:
+        group = "é".encode() * 127 + b"x"
+        header = struct.pack(">hhih", 10, 2, 41, -1)
+        client.sendall(frame(header + string(group) + b"\x00"))
+        port = client.getpeername()[1]
+        expect_bytes(client, frame(struct.pack(">iihhih9si", 41, 0, 0, -1, 1, 9, b"127.0.0.1", port)))
+        topics = [(b"prices", [(0, 7, None)])]
+        client.sendall(commit_request(topics, group=group))
+        expect_bytes(client, commit_response([(b"prices", [(0, 0)])]))
+        client.sendall(offset_fetch_request(group, None))
+        expect_bytes(client, offset_fetch_response([(b"prices", [(0, 7)])]))
+
+        too_long = group + b"x"
+        client.sendall(frame(header + string(too_long) + b"\x00"))
+        expect_bytes(client, frame(struct.pack(">iihhihi", 41, 0, 24, -1, -1, 0, -1)))
+        client.sendall(commit_request(topics, group=too_long))
+        expect_bytes(client, commit_response([(b"prices", [(0, 24)])]))
+        client.sendall(offset_fetch_request(too_long, None))
+        expect_bytes(client, frame(struct.pack(">iiih", 43, 0, 0, 24)))

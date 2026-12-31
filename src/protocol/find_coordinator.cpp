@@ -1,4 +1,5 @@
 #include "find_coordinator.hpp"
+#include "request_limits.hpp"
 
 #include <optional>
 #include <stdexcept>
@@ -19,7 +20,7 @@ void handleFindCoordinator(BinaryReader &reader, BinaryWriter &writer,
     std::int16_t error = 0;
     if (type != 0) {
         error = invalidRequest;
-    } else if (key->empty()) {
+    } else if (!validGroupId(*key)) {
         error = invalidGroupId;
     }
 

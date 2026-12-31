@@ -28,6 +28,23 @@ One worker can check for retries, assign offsets and append batches without
 locking each partition. The trade-off is that a slow disk read on one topic
 can delay writes to another.
 
+## Request limits
+
+One small request can ask the worker to append many offsets. The broker
+checks explicit topic lists and the total partition count before doing
+any writes. Each has a limit of 100 entries. Repeating a topic-partition
+pair or exceeding either limit closes the connection. The limits count
+partitions, so a single batch can still contain thousands of records.
+
+`CreateTopics` also allows at most 100 nested entries across assignments,
+broker IDs and configuration items combined. Requests for all topics in
+`Metadata` and `OffsetFetch` scan the configured topics and remain subject
+to the response frame limit. With large topic counts, request subsets
+if the full reply cannot fit.
+
+`FindCoordinator`, `OffsetCommit` and `OffsetFetch` return
+`INVALID_GROUP_ID` for empty group IDs or IDs longer than 255 bytes.
+
 ## Topic creation and discovery
 
 `CreateTopics` v4 accepts one partition and one replica, or the broker

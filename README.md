@@ -108,6 +108,12 @@ same group ID. Assign the partition without specifying a starting offset.
 Set `auto.offset.reset=earliest` to start at the first available record
 when there is no valid commit. See the [consumer restart test](tests/integration/test_consumer_resume.py).
 
+Consumer group IDs must be 1–255 bytes. Split explicit requests into at
+most 100 topic entries and 100 total partition entries per request.
+Repeated topic-partition pairs or excessive entry counts close the
+connection before any writes. These limits apply even if you raise
+`--max-topics`.
+
 Commit metadata must be empty or null. The broker reserves
 `__consumer_offsets` for these commits.
 

@@ -109,3 +109,25 @@ def test_discovery_fails_on_corrupt_segment_even_without_topic_flag(tmp_path):
     assert result.returncode == 1
     assert str(segment) in result.stderr
     assert segment.read_bytes() == damaged
+
+
+def test_excess_topic_entries_rejected_before_creation(tmp_path):
+    header = struct.pack(">hhihi", 19, 4, 1, -1, 101)
+    topics = b"".join(struct.pack(">h3sihii", 3, f"{i:03}".encode(), 1, 1, 0, 0)
+                      for i in range(101))
+    with broker("--data-dir", tmp_path, "--max-topics", "101") as connect, connect() as client:
+        client.sendall(frame(header + topics + struct.pack(">i?", 5000, False)))
+        assert client.recv(1) == b""
+    assert not list(tmp_path.glob("*-0"))
+
+
+def test_create_topics_limits_nested_entries_across_topics(tmp_path):
+    header = struct.pack(">hhihi", 19, 4, 1, -1, 3)
+    valid = struct.pack(">h6sihii", 6, b"prices", 1, 1, 0, 0)
+    config = struct.pack(">h1sh", 1, b"x", -1)
+    others = b"".join(struct.pack(">h1sihii", 1, name, 1, 1, 0, 51) + config * 51
+                      for name in (b"a", b"b"))
+    with broker("--data-dir", tmp_path) as connect, connect() as client:
+        client.sendall(frame(header + valid + others + struct.pack(">i?", 5000, False)))
+        assert client.recv(1) == b""
+    assert not (tmp_path / "prices-0").exists()
