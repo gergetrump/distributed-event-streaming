@@ -21,8 +21,8 @@ When all worker slots are busy, a connection can hold one complete request
 while it waits. A slow reader holds its reply but frees the worker slot.
 The connection and frame limits bound how much data can accumulate.
 
-The worker handles `ApiVersions`, `Metadata`, `Produce`, `Fetch`, `ListOffsets`
-and `FindCoordinator`.
+The worker handles `ApiVersions`, `Metadata`, `Produce`, `Fetch`, `ListOffsets`,
+`FindCoordinator` and `OffsetCommit`.
 Each topic configured at startup has one partition log for partition 0.
 
 One worker can check for retries, assign offsets and append batches without
@@ -39,7 +39,7 @@ produce duplicates until producer idempotency is implemented.
 
 A consumer that processes offset `42` requests `43` next. It can replay
 the record by asking for `42` again. Fetch returns immediately without
-waiting for more data. Consumers currently track their own positions.
+waiting for more data. The consumer can commit `43` to save its progress.
 
 ## Storage and recovery
 
@@ -102,6 +102,11 @@ Consumers use `FindCoordinator` v2 to locate the broker responsible for
 their group. Every group gets broker 1 at the same address and port
 reported by `Metadata`. Discovery leaves the group's saved position unchanged.
 
+With manual assignment, `OffsetCommit` v5 uses generation `-1` and an empty
+member ID. Commit metadata must be empty or null. The broker decodes the
+whole request before writing and reports success or failure per partition.
+A failed partition leaves its previous offset intact.
+
 The broker opens `internal/__consumer_offsets-0` under the data directory
 before accepting requests. Each commit appends one record keyed by group,
 topic and partition. Its value is the next offset to read. A hash map
@@ -110,7 +115,7 @@ holds the most recent commit for each key, including resets to zero.
 On restart, the broker rebuilds the map by replaying the internal log in
 order. Size-based retention is disabled here because an old segment might
 hold a group's only commit. Until compaction is added, the log grows with
-every commit. The Kafka commit and retrieval APIs are still pending.
+every commit. Client retrieval through `OffsetFetch` is still pending.
 
 ## Kafka compatibility
 

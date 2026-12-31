@@ -8,9 +8,9 @@ systems and low-latency event processing.
 
 Kafka clients can publish, read and replay records on one broker.
 The broker supports `ApiVersions` (v0–4), `Metadata` (v7), `Produce` (v7),
-basic `Fetch` (v4), `ListOffsets` (v2, earliest and latest only) and
-`FindCoordinator` (v2, consumer groups only).
-Acknowledged records survive a broker process crash.
+basic `Fetch` (v4), `ListOffsets` (v2, earliest and latest only),
+`FindCoordinator` (v2, consumer groups only) and `OffsetCommit` (v5, manual assignment).
+Acknowledged records and committed offsets survive a broker process crash.
 See the [V1 architecture](docs/architecture.md).
 
 ## Build and test
@@ -74,9 +74,12 @@ With `kcat`, use `-o beginning` to replay from the first retained record or
 `-o end` to wait for new records. Both work after old segments expire.
 
 Use uncompressed, non-idempotent producers. Consumers must select the
-partition explicitly and disable automatic commits. The broker reserves
-`__consumer_offsets` for internal storage. Clients cannot commit or retrieve
-offsets yet. Fetch returns immediately, even when no records are available.
+partition and starting offset explicitly. Fetch returns immediately,
+even when no records are available.
+
+Consumers can commit the next offset to read using a group ID and empty
+or null commit metadata. The broker reserves `__consumer_offsets` for
+these commits. Clients cannot retrieve saved offsets yet (`OffsetFetch`).
 
 For transport tests, start the broker with `--framed-echo` for length-prefixed
 messages or `--raw-echo` for plain text.

@@ -98,7 +98,7 @@ def test_raw_echo():
         expect_bytes(client, data)
 
 
-SUPPORTED_APIS = [(0, 7, 7), (1, 4, 4), (2, 2, 2), (3, 7, 7), (10, 2, 2), (18, 0, 4)]
+SUPPORTED_APIS = [(0, 7, 7), (1, 4, 4), (2, 2, 2), (3, 7, 7), (8, 5, 5), (10, 2, 2), (18, 0, 4)]
 
 
 def api_versions_v0(correlation):

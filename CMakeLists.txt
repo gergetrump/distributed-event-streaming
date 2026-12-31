@@ -45,6 +45,7 @@ add_library(protocol STATIC
     src/protocol/find_coordinator.cpp
     src/protocol/list_offsets.cpp
     src/protocol/metadata.cpp
+    src/protocol/offset_commit.cpp
     src/protocol/produce.cpp
     src/protocol/request_header.cpp
     src/protocol/request_handler.cpp

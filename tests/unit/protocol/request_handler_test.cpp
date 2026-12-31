@@ -27,9 +27,9 @@ TEST(ResponseHeader, AddsTagsOnlyForFlexibleApisOtherThanApiVersions) {
 TEST(ApiVersions, AdvertisesOnlyImplementedVersionsInClassicResponses) {
     protocol::BrokerMetadata broker{};
     Bytes request{0, 18, 0, 0, 0x12, 0x34, 0x56, 0x78, 0xff, 0xff};
-    Bytes expected{0x12, 0x34, 0x56, 0x78, 0, 0, 0, 0, 0, 6,  0, 0, 0, 7, 0, 7,
-                   0,    1,    0,    4,    0, 4, 0, 2, 0, 2,  0, 2, 0, 3, 0, 7,
-                   0,    7,    0,    10,   0, 2, 0, 2, 0, 18, 0, 0, 0, 4};
+    Bytes expected{0x12, 0x34, 0x56, 0x78, 0, 0,  0, 0, 0, 7, 0, 0,  0, 7, 0, 7, 0, 1,
+                   0,    4,    0,    4,    0, 2,  0, 2, 0, 2, 0, 3,  0, 7, 0, 7, 0, 8,
+                   0,    5,    0,    5,    0, 10, 0, 2, 0, 2, 0, 18, 0, 0, 0, 4};
     EXPECT_EQ(protocol::handleRequest(request, broker), expected);
 
     expected.insert(expected.end(), 4, 0);
@@ -43,9 +43,9 @@ TEST(ApiVersions, SkipsUnknownTagsAndEncodesFlexibleResponses) {
     protocol::BrokerMetadata broker{};
     Bytes request{0,    18, 0,   3,   0xff, 0xff, 0xff, 0xff, 0,   0, 1, 2, 1,
                   0xaa, 4,  'a', '-', 'b',  4,    '1',  '.',  '0', 1, 5, 1, 0xbb};
-    const Bytes expected{0xff, 0xff, 0xff, 0xff, 0, 0, 7, 0,  0, 0, 7, 0, 7, 0, 0, 1, 0, 4,
-                         0,    4,    0,    0,    2, 0, 2, 0,  2, 0, 0, 3, 0, 7, 0, 7, 0, 0,
-                         10,   0,    2,    0,    2, 0, 0, 18, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0};
+    const Bytes expected{0xff, 0xff, 0xff, 0xff, 0, 0, 8, 0, 0,  0, 7, 0, 7, 0, 0, 1, 0, 4, 0, 4, 0,
+                         0,    2,    0,    2,    0, 2, 0, 0, 3,  0, 7, 0, 7, 0, 0, 8, 0, 5, 0, 5, 0,
+                         0,    10,   0,    2,    0, 2, 0, 0, 18, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0};
     EXPECT_EQ(protocol::handleRequest(request, broker), expected);
     request[3] = 4;
     EXPECT_EQ(protocol::handleRequest(request, broker), expected);
@@ -84,8 +84,8 @@ TEST(ApiVersions, RejectsIncompleteBodiesAndTrailingData) {
 
 TEST(RequestHandler, RejectsUnimplementedApis) {
     protocol::BrokerMetadata broker{};
-    const Bytes offsetCommit{0, 8, 0, 0, 0, 0, 0, 1, 0, 0};
-    EXPECT_THROW(protocol::handleRequest(offsetCommit, broker), std::invalid_argument);
+    const Bytes offsetFetch{0, 9, 0, 0, 0, 0, 0, 1, 0, 0};
+    EXPECT_THROW(protocol::handleRequest(offsetFetch, broker), std::invalid_argument);
 }
 
 TEST(ListOffsets, EnforcesExactResponseFrameLimit) {
@@ -257,4 +257,52 @@ TEST(FindCoordinator, RejectsEmptyGroupsAndUnsupportedTypesWithoutReturningABrok
     check({0, 0, 0}, 24);
     check({0, 1, 'x', 1}, 42);
     check({0, 1, 'x', 99}, 42);
+}
+
+TEST(OffsetCommit, PersistsTheNextOffsetForTheRequestedGroup) {
+    TempDir dir;
+    {
+        protocol::BrokerMetadata broker{};
+        broker.dataDir = dir.path;
+        broker.addTopic("prices");
+        broker.offsets.emplace(dir.path);
+        const Bytes request{0,    8,    0,    5,    0,   0, 0, 42, 0xff, 0xff, 0, 1, 'g',
+                            0xff, 0xff, 0xff, 0xff, 0,   0, 0, 0,  0,    1,    0, 6, 'p',
+                            'r',  'i',  'c',  'e',  's', 0, 0, 0,  1,    0,    0, 0, 0,
+                            0,    0,    0,    1,    0,   0, 0, 2,  0xff, 0xff};
+        const Bytes expected{0,   0,   0,   42,  0,   0, 0, 0, 0, 0, 0, 1, 0, 6, 'p',
+                             'r', 'i', 'c', 'e', 's', 0, 0, 0, 1, 0, 0, 0, 0, 0, 0};
+        EXPECT_EQ(protocol::handleRequest(request, broker), expected);
+        EXPECT_EQ(broker.offsets->fetch("g", "prices", 0), 4'294'967'298);
+    }
+    const storage::OffsetStore reopened(dir.path);
+    EXPECT_EQ(reopened.fetch("g", "prices", 0), 4'294'967'298);
+    EXPECT_FALSE(reopened.fetch("other", "prices", 0).has_value());
+}
+
+TEST(OffsetCommit, RejectsInvalidFramesBeforeSavingAnyPartition) {
+    TempDir dir;
+    protocol::BrokerMetadata broker{};
+    broker.dataDir = dir.path;
+    broker.addTopic("t");
+    broker.offsets.emplace(dir.path);
+    broker.offsets->commit("g", "t", 0, 7);
+    Bytes request{0, 8, 0, 5,   0, 0, 0, 1, 0, 0, 0, 1, 'g', 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0,
+                  1, 0, 1, 't', 0, 0, 0, 1, 0, 0, 0, 0, 0,   0,    0,    0,    0,    0, 0, 8, 0, 0};
+    for (std::size_t length = 10; length < request.size(); ++length) {
+        EXPECT_THROW(protocol::handleRequest(std::span{request}.first(length), broker),
+                     std::out_of_range);
+    }
+    request.push_back(0);
+    EXPECT_THROW(protocol::handleRequest(request, broker), std::invalid_argument);
+    request.pop_back();
+    request[3] = 4;
+    EXPECT_THROW(protocol::handleRequest(request, broker), std::invalid_argument);
+    request[3] = 5;
+    broker.maxFrameBytes = 24;
+    EXPECT_THROW(protocol::handleRequest(request, broker), std::length_error);
+    EXPECT_EQ(broker.offsets->fetch("g", "t", 0), 7);
+    broker.maxFrameBytes = 25;
+    EXPECT_EQ(protocol::handleRequest(request, broker).size(), 25);
+    EXPECT_EQ(broker.offsets->fetch("g", "t", 0), 8);
 }
