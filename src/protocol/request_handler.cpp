@@ -3,6 +3,7 @@
 #include "find_coordinator.hpp"
 #include "list_offsets.hpp"
 #include "offset_commit.hpp"
+#include "offset_fetch.hpp"
 #include "produce.hpp"
 
 #include <algorithm>
@@ -26,6 +27,7 @@ constexpr ApiVersionRange supportedApis[]{
     {listOffsetsKey, listOffsetsVersion, listOffsetsVersion},
     {metadataKey, metadataVersion, metadataVersion},
     {offsetCommitKey, offsetCommitVersion, offsetCommitVersion},
+    {offsetFetchKey, offsetFetchVersion, offsetFetchVersion},
     {findCoordinatorKey, findCoordinatorVersion, findCoordinatorVersion},
     apiVersions};
 constexpr std::int16_t unsupportedVersion = 35;
@@ -133,6 +135,12 @@ std::vector<std::uint8_t> handleRequest(std::span<const std::uint8_t> payload,
             throw std::invalid_argument("Unsupported OffsetCommit version");
         }
         handleOffsetCommit(reader, writer, broker);
+        break;
+    case offsetFetchKey:
+        if (request.apiVersion != offsetFetchVersion) {
+            throw std::invalid_argument("Unsupported OffsetFetch version");
+        }
+        handleOffsetFetch(reader, writer, broker);
         break;
     case findCoordinatorKey:
         if (request.apiVersion != findCoordinatorVersion) {

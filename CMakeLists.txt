@@ -46,6 +46,7 @@ add_library(protocol STATIC
     src/protocol/list_offsets.cpp
     src/protocol/metadata.cpp
     src/protocol/offset_commit.cpp
+    src/protocol/offset_fetch.cpp
     src/protocol/produce.cpp
     src/protocol/request_header.cpp
     src/protocol/request_handler.cpp

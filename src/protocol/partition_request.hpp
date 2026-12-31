@@ -17,9 +17,8 @@ template <typename Partition> struct TopicRequest {
 
 // Parse the entire frame before any writes and never allocate based on an unchecked count.
 template <typename Partition>
-std::vector<TopicRequest<Partition>> readTopics(BinaryReader &reader) {
+std::vector<TopicRequest<Partition>> readTopics(BinaryReader &reader, std::int32_t count) {
     std::vector<TopicRequest<Partition>> topics;
-    const auto count = reader.readInt32();
     if (count < 0) {
         throw std::invalid_argument("Invalid topic count");
     }
@@ -39,6 +38,11 @@ std::vector<TopicRequest<Partition>> readTopics(BinaryReader &reader) {
         throw std::invalid_argument("Trailing bytes after topics");
     }
     return topics;
+}
+
+template <typename Partition>
+std::vector<TopicRequest<Partition>> readTopics(BinaryReader &reader) {
+    return readTopics<Partition>(reader, reader.readInt32());
 }
 
 // Produce v7 and Fetch v4 use 30 bytes per partition before any records.

@@ -22,7 +22,7 @@ while it waits. A slow reader holds its reply but frees the worker slot.
 The connection and frame limits bound how much data can accumulate.
 
 The worker handles `ApiVersions`, `Metadata`, `Produce`, `Fetch`, `ListOffsets`,
-`FindCoordinator` and `OffsetCommit`.
+`FindCoordinator`, `OffsetCommit` and `OffsetFetch`.
 Each topic configured at startup has one partition log for partition 0.
 
 One worker can check for retries, assign offsets and append batches without
@@ -115,7 +115,13 @@ holds the most recent commit for each key, including resets to zero.
 On restart, the broker rebuilds the map by replaying the internal log in
 order. Size-based retention is disabled here because an old segment might
 hold a group's only commit. Until compaction is added, the log grows with
-every commit. Client retrieval through `OffsetFetch` is still pending.
+every commit.
+
+`OffsetFetch` v4 reads the group's saved positions from the map. A null
+topic list requests all commits for configured topics. An empty list
+requests none. For a requested partition, `-1` means no commit exists.
+A saved offset stays unchanged even if retention has since removed that
+record. The consumer decides how to handle an out-of-range fetch.
 
 ## Kafka compatibility
 

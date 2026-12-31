@@ -9,7 +9,8 @@ systems and low-latency event processing.
 Kafka clients can publish, read and replay records on one broker.
 The broker supports `ApiVersions` (v0–4), `Metadata` (v7), `Produce` (v7),
 basic `Fetch` (v4), `ListOffsets` (v2, earliest and latest only),
-`FindCoordinator` (v2, consumer groups only) and `OffsetCommit` (v5, manual assignment).
+`FindCoordinator` (v2, consumer groups only), `OffsetCommit` (v5) and
+`OffsetFetch` (v4). Consumers assign partitions manually.
 Acknowledged records and committed offsets survive a broker process crash.
 See the [V1 architecture](docs/architecture.md).
 
@@ -17,8 +18,8 @@ See the [V1 architecture](docs/architecture.md).
 
 Requires Linux, CMake 3.25 or newer and a C++23 compiler. CMake downloads
 standalone Asio, Google CRC32C and GoogleTest during configuration.
-The integration tests use pytest with Python 3.10 or newer. If Python lacks
-`ensurepip`, use `uv venv --seed .venv` for the first step.
+The integration tests use pytest and confluent-kafka with Python 3.10 or
+newer. If Python lacks `ensurepip`, use `uv venv --seed .venv` for the first step.
 
 ```sh
 python3 -m venv .venv
@@ -73,13 +74,16 @@ Remaining offsets stay unchanged. Fetching an expired offset returns
 With `kcat`, use `-o beginning` to replay from the first retained record or
 `-o end` to wait for new records. Both work after old segments expire.
 
-Use uncompressed, non-idempotent producers. Consumers must select the
-partition and starting offset explicitly. Fetch returns immediately,
+Use uncompressed, non-idempotent producers. Fetch returns immediately,
 even when no records are available.
 
-Consumers can commit the next offset to read using a group ID and empty
-or null commit metadata. The broker reserves `__consumer_offsets` for
-these commits. Clients cannot retrieve saved offsets yet (`OffsetFetch`).
+To resume after a restart, commit the next offset to read and reuse the
+same group ID. Assign the partition without specifying a starting offset.
+Set `auto.offset.reset=earliest` to start at the first available record
+when there is no valid commit. See the [consumer restart test](tests/integration/test_consumer_resume.py).
+
+Commit metadata must be empty or null. The broker reserves
+`__consumer_offsets` for these commits.
 
 For transport tests, start the broker with `--framed-echo` for length-prefixed
 messages or `--raw-echo` for plain text.
