@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <set>
 #include <stdexcept>
 
 namespace protocol {
@@ -57,14 +58,25 @@ std::filesystem::path BrokerMetadata::topicDirectory(std::string_view name) cons
     return dataDir / (std::string(name) + "-0");
 }
 
-void BrokerMetadata::discoverTopics() {
+void BrokerMetadata::openTopics(std::span<const std::string_view> requested) {
+    std::set<std::string> names;
+    const auto include = [&](std::string_view name) {
+        names.emplace(name);
+        if (names.size() > maxTopics) {
+            throw std::runtime_error("Startup exceeds topic limit of " + std::to_string(maxTopics));
+        }
+    };
+    for (const auto name : requested) {
+        include(name);
+    }
+    std::filesystem::create_directories(dataDir);
     for (const auto &entry : std::filesystem::directory_iterator(dataDir)) {
         const auto directory = entry.path().filename().string();
         if (!directory.ends_with("-0") || !std::filesystem::is_directory(entry.symlink_status())) {
             continue;
         }
         const auto name = directory.substr(0, directory.size() - 2);
-        if (!validTopicName(name) || name == "__consumer_offsets" || topics.contains(name)) {
+        if (!validTopicName(name) || name == "__consumer_offsets" || names.contains(name)) {
             continue;
         }
         for (const auto &file : std::filesystem::directory_iterator(entry.path())) {
@@ -72,10 +84,14 @@ void BrokerMetadata::discoverTopics() {
             const bool segment = filename.size() == 24 && filename.ends_with(".log") &&
                                  filename.find_first_not_of("0123456789") == 20;
             if (segment || filename == storage::producerSnapshot) {
-                addTopic(name);
+                include(name);
                 break;
             }
         }
+    }
+    // Opening a partition can truncate incomplete writes or apply retention.
+    for (const auto &name : names) {
+        addTopic(name);
     }
 }
 

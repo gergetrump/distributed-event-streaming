@@ -42,6 +42,22 @@ or producer snapshot. It validates each log before serving requests.
 Omitting `--topic` leaves existing topics available. Metadata requests
 never create topics.
 
+## File descriptor budget
+
+Each topic holds two descriptors for its directory lock and active segment.
+At startup the broker subtracts the descriptors seen in `/proc/self/fd`,
+the configured connection limit and 20 spare descriptors from the soft
+`RLIMIT_NOFILE` limit. The spare capacity covers Asio, internal logs,
+temporary file opens and pending connections. The remaining pairs of
+descriptors set an upper bound on `--max-topics`.
+
+Startup counts distinct stored and requested topics before applying
+retention. `CreateTopics` checks the same limit in request order, including
+validation-only requests. Excess topics get `INVALID_REQUEST`.
+If the process or system runs out of descriptors during accept, the
+network loop waits 100 ms before retrying. Existing sockets can still
+make progress, though operations that need a new file can fail.
+
 ## Following a record
 
 The broker validates the batch, assigns its first offset and appends it to

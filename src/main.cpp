@@ -1,13 +1,18 @@
 #include "network/tcp_server.hpp"
 #include "protocol/request_handler.hpp"
 
+#include <sys/resource.h>
+
+#include <cerrno>
 #include <charconv>
 #include <csignal>
 #include <cstdint>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -21,6 +26,30 @@ std::uint64_t number(std::string_view text, std::uint64_t min, std::uint64_t max
         throw std::invalid_argument("Invalid option value: " + std::string(text));
     }
     return value;
+}
+
+void limitTopics(protocol::BrokerMetadata &broker, std::size_t connections) {
+    rlimit limit{};
+    if (::getrlimit(RLIMIT_NOFILE, &limit) != 0) {
+        throw std::system_error(errno, std::generic_category(), "getrlimit");
+    }
+    // Leave room for Asio, internal logs, pending accepts and temporary storage files.
+    constexpr std::uint64_t headroom = 20;
+    auto reserved = headroom + connections;
+    for ([[maybe_unused]] const auto &entry :
+         std::filesystem::directory_iterator("/proc/self/fd")) {
+        ++reserved;
+    }
+    // Each partition holds a directory lock and its active segment.
+    if (limit.rlim_cur < reserved + 2) {
+        throw std::runtime_error(
+            "File descriptor limit too low. Raise ulimit -n or reduce --max-connections");
+    }
+    const auto capacity = (limit.rlim_cur - reserved) / 2;
+    if (capacity < broker.maxTopics) {
+        broker.maxTopics = capacity;
+        std::cerr << "File descriptor limit reduces topic capacity to " << capacity << '\n';
+    }
 }
 
 } // namespace
@@ -58,6 +87,8 @@ int main(int argc, char **argv) {
                 broker.logConfig.retentionBytes = number(argv[++i], 1, UINT64_MAX);
             } else if (arg == "--index-interval-bytes" && i + 1 < argc) {
                 broker.logConfig.indexIntervalBytes = number(argv[++i], 1, INT32_MAX);
+            } else if (arg == "--max-topics" && i + 1 < argc) {
+                broker.maxTopics = number(argv[++i], 1, INT32_MAX);
             } else if (arg == "--max-connections" && i + 1 < argc) {
                 config.max_connections = number(argv[++i], 1, INT32_MAX);
             } else if (arg == "--queue-depth" && i + 1 < argc) {
@@ -73,13 +104,11 @@ int main(int argc, char **argv) {
             throw std::invalid_argument("Choose only one echo mode");
         }
         broker.maxFrameBytes = config.max_frame_bytes;
-        for (auto topic : topics) {
-            broker.addTopic(topic);
-        }
         if (!framed_echo && !config.raw_echo) {
+            limitTopics(broker, config.max_connections);
+            broker.openTopics(topics);
             broker.offsets.emplace(broker.dataDir, broker.logConfig);
             broker.producerIds.emplace(broker.dataDir);
-            broker.discoverTopics();
         }
         TcpServer::Handler handler = [&broker](const TcpServer::Bytes &request) {
             return protocol::handleRequest(request, broker);

@@ -69,6 +69,12 @@ admin = AdminClient({"bootstrap.servers": "127.0.0.1:9092"})
 admin.create_topics([NewTopic("quotes", 1, 1)])["quotes"].result(timeout=5)
 ```
 
+At startup the broker checks the Linux open file limit (`ulimit -n`).
+It lowers the topic limit when needed to leave room for connections and
+internal files. If existing topics exceed the effective limit, startup
+stops before opening their logs. Raise the file limit or adjust
+`--max-topics` and `--max-connections` as needed.
+
 Each partition stores batches in segment files named after their first offset,
 such as `data/prices-0/00000000000000000000.log`. The broker starts a new file
 before the next batch would exceed `--segment-bytes`. A larger batch gets its
@@ -113,6 +119,7 @@ messages or `--raw-echo` for plain text.
 | `--port` | 9092 | Loopback port. Use 0 to choose a free port. |
 | `--topic` | None | Create or open a topic at startup. Repeat for more topics. |
 | `--data-dir` | `./data` | Root directory for partition logs. |
+| `--max-topics` | 100 | Maximum number of distinct user topics, including stored topics. |
 | `--max-connections` | 128 | Maximum active clients |
 | `--max-frame-bytes` | 1048576 | Maximum payload size |
 | `--segment-bytes` | 134217728 | Target file size per segment (128 MiB) |

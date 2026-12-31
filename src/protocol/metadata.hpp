@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -24,13 +25,14 @@ struct BrokerMetadata {
     std::uint16_t port;
     std::map<std::string, storage::PartitionLog, std::less<>> topics;
     std::size_t maxFrameBytes = INT32_MAX;
+    std::size_t maxTopics = 100;
     std::filesystem::path dataDir = "data";
     storage::LogConfig logConfig{};
     std::optional<storage::OffsetStore> offsets;
     std::optional<storage::ProducerIdAllocator> producerIds;
 
     [[nodiscard]] std::filesystem::path topicDirectory(std::string_view name) const;
-    void discoverTopics();
+    void openTopics(std::span<const std::string_view> requested);
     void addTopic(std::string_view name);
 };
 

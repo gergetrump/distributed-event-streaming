@@ -68,6 +68,12 @@ asio::awaitable<void> TcpServer::acceptClients() {
         if (error == asio::error::connection_aborted) {
             continue;
         }
+        if (error == std::errc::too_many_files_open ||
+            error == std::errc::too_many_files_open_in_system) {
+            asio::steady_timer retry(network_, std::chrono::milliseconds(100));
+            co_await retry.async_wait(asio::use_awaitable);
+            continue;
+        }
         if (error) {
             throw std::system_error(error, "accept");
         }

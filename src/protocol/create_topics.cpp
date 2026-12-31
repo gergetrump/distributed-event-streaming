@@ -1,6 +1,7 @@
 #include "create_topics.hpp"
 
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <system_error>
 #include <vector>
@@ -97,11 +98,20 @@ void handleCreateTopics(BinaryReader &reader, BinaryWriter &writer, BrokerMetada
 
     writer.writeInt32(0);
     writer.writeInt32(count);
+    auto topicCount = broker.topics.size();
     for (auto [name, error] : topics) {
+        std::optional<std::string_view> message;
         if (timeout < 0) {
             error = invalidRequest;
         } else if (!error && broker.topics.contains(name)) {
             error = topicAlreadyExists;
+        } else if (!error && topicCount >= broker.maxTopics) {
+            error = invalidRequest;
+            constexpr std::string_view reason = "Broker topic limit reached";
+            if (responseSize + reason.size() <= broker.maxFrameBytes) {
+                message = reason;
+                responseSize += reason.size();
+            }
         } else if (!error) {
             try {
                 const auto directory = broker.topicDirectory(name);
@@ -112,13 +122,16 @@ void handleCreateTopics(BinaryReader &reader, BinaryWriter &writer, BrokerMetada
                 } else if (!validateOnly) {
                     broker.addTopic(name);
                 }
+                if (!error) {
+                    ++topicCount;
+                }
             } catch (const std::system_error &) {
                 error = storageError;
             }
         }
         writer.writeNullableString(name);
         writer.writeInt16(error);
-        writer.writeNullableString(std::nullopt);
+        writer.writeNullableString(message);
     }
 }
 
