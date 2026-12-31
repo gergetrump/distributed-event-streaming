@@ -98,18 +98,25 @@ def test_raw_echo():
         expect_bytes(client, data)
 
 
+SUPPORTED_APIS = [(0, 7, 7), (1, 4, 4), (2, 2, 2), (3, 7, 7), (10, 2, 2), (18, 0, 4)]
+
+
+def api_versions_v0(correlation):
+    header = struct.pack(">ihi", correlation, 0, len(SUPPORTED_APIS))
+    return frame(header + b"".join(struct.pack(">hhh", *api) for api in SUPPORTED_APIS))
+
+
 def test_api_versions_on_one_connection():
     with broker() as connect, connect() as client:
         classic = struct.pack(">hhih", 18, 0, 41, -1)
         flexible = struct.pack(">hhih", 18, 3, 42, 3) + b"app\x00\x04app\x041.0\x00"
         client.sendall(frame(classic) + frame(flexible))
 
-        v0 = struct.pack(">ihi15h", 41, 0, 5, 0, 7, 7, 1, 4, 4, 2, 2, 2, 3, 7, 7, 18, 0, 4)
-        v3 = struct.pack(">ihB", 42, 0, 6)
-        for key, low, high in [(0, 7, 7), (1, 4, 4), (2, 2, 2), (3, 7, 7), (18, 0, 4)]:
+        v3 = struct.pack(">ihB", 42, 0, len(SUPPORTED_APIS) + 1)
+        for key, low, high in SUPPORTED_APIS:
             v3 += struct.pack(">hhhB", key, low, high, 0)
         v3 += struct.pack(">iB", 0, 0)
-        expect_bytes(client, frame(v0) + frame(v3))
+        expect_bytes(client, api_versions_v0(41) + frame(v3))
 
 
 def test_malformed_request_only_disconnects_its_sender():
@@ -118,7 +125,7 @@ def test_malformed_request_only_disconnects_its_sender():
         assert malformed.recv(1) == b""
 
         healthy.sendall(frame(struct.pack(">hhih", 18, 0, 2, -1)))
-        expect_bytes(healthy, frame(struct.pack(">ihi15h", 2, 0, 5, 0, 7, 7, 1, 4, 4, 2, 2, 2, 3, 7, 7, 18, 0, 4)))
+        expect_bytes(healthy, api_versions_v0(2))
 
 
 def test_metadata_advertises_bound_port_and_partition_leader():
@@ -292,3 +299,13 @@ def test_list_offsets_reports_errors_per_partition():
         response += struct.pack(">h6siihqq", 6, b"prices", 2, 1, 3, -1, -1)
         response += struct.pack(">ihqq", 0, 0, -1, 2)
         expect_bytes(client, frame(response))
+
+
+def test_find_coordinator_returns_the_bound_broker_for_each_group():
+    with broker() as connect, connect() as client:
+        port = client.getpeername()[1]
+        for correlation, group in [(41, b"analytics"), (42, b"trading-bot")]:
+            header = struct.pack(">hhih", 10, 2, correlation, -1)
+            client.sendall(frame(header + struct.pack(">h", len(group)) + group + b"\x00"))
+            response = struct.pack(">iihhih9si", correlation, 0, 0, -1, 1, 9, b"127.0.0.1", port)
+            expect_bytes(client, frame(response))

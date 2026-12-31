@@ -1,5 +1,6 @@
 #include "request_handler.hpp"
 #include "fetch.hpp"
+#include "find_coordinator.hpp"
 #include "list_offsets.hpp"
 #include "produce.hpp"
 
@@ -18,11 +19,13 @@ struct ApiVersionRange {
 };
 
 constexpr ApiVersionRange apiVersions{18, 0, 4};
-constexpr ApiVersionRange supportedApis[]{{produceKey, produceVersion, produceVersion},
-                                          {fetchKey, fetchVersion, fetchVersion},
-                                          {listOffsetsKey, listOffsetsVersion, listOffsetsVersion},
-                                          {metadataKey, metadataVersion, metadataVersion},
-                                          apiVersions};
+constexpr ApiVersionRange supportedApis[]{
+    {produceKey, produceVersion, produceVersion},
+    {fetchKey, fetchVersion, fetchVersion},
+    {listOffsetsKey, listOffsetsVersion, listOffsetsVersion},
+    {metadataKey, metadataVersion, metadataVersion},
+    {findCoordinatorKey, findCoordinatorVersion, findCoordinatorVersion},
+    apiVersions};
 constexpr std::int16_t unsupportedVersion = 35;
 constexpr std::int16_t invalidRequest = 42;
 
@@ -122,6 +125,12 @@ std::vector<std::uint8_t> handleRequest(std::span<const std::uint8_t> payload,
             throw std::invalid_argument("Unsupported ListOffsets version");
         }
         handleListOffsets(reader, writer, broker);
+        break;
+    case findCoordinatorKey:
+        if (request.apiVersion != findCoordinatorVersion) {
+            throw std::invalid_argument("Unsupported FindCoordinator version");
+        }
+        handleFindCoordinator(reader, writer, broker);
         break;
     case apiVersions.key:
         writeApiVersions(writer, request, readApiVersions(reader, request));

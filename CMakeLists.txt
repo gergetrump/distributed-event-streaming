@@ -42,6 +42,7 @@ target_compile_options(storage PRIVATE -Wall -Wextra -Wpedantic)
 
 add_library(protocol STATIC
     src/protocol/fetch.cpp
+    src/protocol/find_coordinator.cpp
     src/protocol/list_offsets.cpp
     src/protocol/metadata.cpp
     src/protocol/produce.cpp

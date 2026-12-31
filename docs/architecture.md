@@ -21,7 +21,8 @@ When all worker slots are busy, a connection can hold one complete request
 while it waits. A slow reader holds its reply but frees the worker slot.
 The connection and frame limits bound how much data can accumulate.
 
-The worker handles `ApiVersions`, `Metadata`, `Produce`, `Fetch` and `ListOffsets`.
+The worker handles `ApiVersions`, `Metadata`, `Produce`, `Fetch`, `ListOffsets`
+and `FindCoordinator`.
 Each topic configured at startup has one partition log for partition 0.
 
 One worker can check for retries, assign offsets and append batches without
@@ -96,6 +97,10 @@ holds offsets 4 through 7, these return 4 and 8. The broker reads both
 positions from the partition log. Timestamp queries return `INVALID_REQUEST`.
 
 ## Consumer offset storage
+
+Consumers use `FindCoordinator` v2 to locate the broker responsible for
+their group. Every group gets broker 1 at the same address and port
+reported by `Metadata`. Discovery leaves the group's saved position unchanged.
 
 The broker opens `internal/__consumer_offsets-0` under the data directory
 before accepting requests. Each commit appends one record keyed by group,

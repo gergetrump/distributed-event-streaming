@@ -31,6 +31,7 @@ struct BrokerMetadata {
 };
 
 bool validTopicName(std::string_view name);
+void writeBrokerEndpoint(BinaryWriter &writer, const BrokerMetadata &broker);
 void handleMetadata(BinaryReader &reader, BinaryWriter &writer, const BrokerMetadata &broker);
 
 } // namespace protocol

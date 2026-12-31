@@ -65,6 +65,12 @@ void BrokerMetadata::addTopic(std::string_view name) {
     topics.try_emplace(std::string(name), dataDir / (std::string(name) + "-0"), config);
 }
 
+void writeBrokerEndpoint(BinaryWriter &writer, const BrokerMetadata &broker) {
+    writer.writeInt32(brokerId);
+    writer.writeNullableString("127.0.0.1");
+    writer.writeInt32(broker.port);
+}
+
 void handleMetadata(BinaryReader &reader, BinaryWriter &writer, const BrokerMetadata &broker) {
     const auto count = reader.readInt32();
     if (count < -1) {
@@ -73,9 +79,7 @@ void handleMetadata(BinaryReader &reader, BinaryWriter &writer, const BrokerMeta
 
     writer.writeInt32(0); // throttle time
     writer.writeInt32(1); // brokers
-    writer.writeInt32(brokerId);
-    writer.writeNullableString("127.0.0.1");
-    writer.writeInt32(broker.port);
+    writeBrokerEndpoint(writer, broker);
     writer.writeNullableString(std::nullopt); // rack
     writer.writeNullableString(std::nullopt); // cluster ID
     writer.writeInt32(brokerId);              // controller
