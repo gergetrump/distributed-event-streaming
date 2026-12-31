@@ -434,3 +434,21 @@ def test_snapshot_without_segments_cannot_restart_offsets_at_zero(tmp_path):
     (directory / "producer.snapshot").write_bytes(b"orphaned")
     assert start_once(tmp_path).returncode == 1
     assert not list(directory.glob("*.log"))
+
+
+@pytest.mark.parametrize("snapshot_only", [False, True])
+def test_restart_rejects_unreserved_producer_id(tmp_path, snapshot_only):
+    with broker("--data-dir", tmp_path, "--topic", "prices", "--segment-bytes", "100",
+                "--retention-bytes", "100") as connect, connect() as client:
+        start_producer(client)
+        client.sendall(produce_request(2, sequenced_prices(0)))
+        expect_bytes(client, produce_response(2, 0))
+        if snapshot_only:
+            client.sendall(produce_request(3))
+            expect_bytes(client, produce_response(3, 2, start=2))
+
+    journal = tmp_path / "internal" / "producer-ids" / "00000000000000000000.log"
+    journal.unlink()
+    result = start_once(tmp_path)
+    assert result.returncode == 1
+    assert "producer ID" in result.stderr

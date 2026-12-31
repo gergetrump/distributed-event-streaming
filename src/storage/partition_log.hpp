@@ -14,6 +14,7 @@ struct LogConfig {
     std::size_t segmentBytes = 128 * 1024 * 1024;
     std::size_t indexIntervalBytes = 4096;
     std::uint64_t retentionBytes = UINT64_MAX;
+    std::int64_t producerIdLimit = INT64_MAX;
 };
 
 class PartitionLog {

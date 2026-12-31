@@ -175,7 +175,9 @@ record. The consumer decides how to handle an out-of-range fetch.
 The worker reserves 1,000 IDs at a time by appending the first ID beyond
 the reserved range to `internal/producer-ids`. It can then issue IDs from
 memory. On restart it skips any unused IDs to avoid reusing one that a
-producer might still hold.
+producer might still hold. If a log or snapshot contains an ID outside
+the reserved range, startup stops. Restore the reservation journal and
+topic data from the same backup.
 
 For each producer, topic and partition, the worker remembers the latest
 successful batch's first sequence number, record count and base offset.

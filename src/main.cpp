@@ -106,9 +106,10 @@ int main(int argc, char **argv) {
         broker.maxFrameBytes = config.max_frame_bytes;
         if (!framed_echo && !config.raw_echo) {
             limitTopics(broker, config.max_connections);
+            broker.producerIds.emplace(broker.dataDir);
+            broker.logConfig.producerIdLimit = broker.producerIds->reservedLimit();
             broker.openTopics(topics);
             broker.offsets.emplace(broker.dataDir, broker.logConfig);
-            broker.producerIds.emplace(broker.dataDir);
         }
         TcpServer::Handler handler = [&broker](const TcpServer::Bytes &request) {
             return protocol::handleRequest(request, broker);

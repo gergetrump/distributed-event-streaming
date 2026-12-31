@@ -62,6 +62,10 @@ PartitionLog::PartitionLog(const std::filesystem::path &directory, LogConfig con
         next = endOffset();
     }
     restoreProducers(directory_, producers_, startOffset_, endOffset());
+    if (!producers_.empty() && producers_.rbegin()->first >= config.producerIdLimit) {
+        throw std::runtime_error("Recovered producer ID exceeds reservations in " +
+                                 directory_.string());
+    }
     applyRetention();
 }
 

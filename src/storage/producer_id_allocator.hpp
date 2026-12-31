@@ -9,6 +9,7 @@ class ProducerIdAllocator {
     explicit ProducerIdAllocator(const std::filesystem::path &dataDir);
 
     [[nodiscard]] std::int64_t allocate();
+    [[nodiscard]] std::int64_t reservedLimit() const noexcept { return limit_; }
     [[nodiscard]] bool issuedThisRun(std::int64_t id) const noexcept {
         return first_ <= id && id < next_;
     }
