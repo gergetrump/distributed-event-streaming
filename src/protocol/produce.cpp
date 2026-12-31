@@ -14,6 +14,8 @@ constexpr std::int16_t messageTooLarge = 10;
 constexpr std::int16_t invalidTopic = 17;
 constexpr std::int16_t invalidAcks = 21;
 constexpr std::int16_t invalidRequest = 42;
+constexpr std::int16_t outOfOrderSequence = 45;
+constexpr std::int16_t invalidProducerEpoch = 47;
 constexpr std::int16_t storageError = 56;
 constexpr std::int16_t unknownProducerId = 59;
 constexpr std::int16_t unsupportedCompression = 76;
@@ -64,11 +66,29 @@ ProduceResult append(BrokerMetadata &broker, std::string_view name,
     } catch (const std::invalid_argument &) {
         return {corruptMessage};
     }
+    ProducerBatch *last = nullptr;
     if (batch.producerId != -1) {
-        return {unknownProducerId};
+        if (!broker.producerIds || !broker.producerIds->issuedThisRun(batch.producerId)) {
+            return {unknownProducerId};
+        }
+        if (batch.producerEpoch != 0) {
+            return {invalidProducerEpoch};
+        }
+        last = &broker.lastBatches[{topic->first, partition.index, batch.producerId}];
+        if (last->sequence == batch.baseSequence && last->count == batch.recordCount) {
+            return {0, last->offset, topic->second.startOffset()};
+        }
+        // Kafka sequence numbers wrap from INT32_MAX to zero.
+        const auto expected = (std::int64_t{last->sequence} + last->count) & INT32_MAX;
+        if (batch.baseSequence != expected) {
+            return {outOfOrderSequence};
+        }
     }
     try {
         const auto offset = topic->second.append(partition.records, batch.recordCount);
+        if (last) {
+            *last = {batch.baseSequence, batch.recordCount, offset};
+        }
         return {0, offset, topic->second.startOffset()};
     } catch (const std::system_error &) {
         return {storageError};

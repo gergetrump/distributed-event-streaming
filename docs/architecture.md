@@ -34,8 +34,8 @@ can delay writes to another.
 The broker validates the batch, assigns its first offset and appends it to
 the log. With one broker, `acks=1` and `acks=all` both acknowledge a batch
 once the OS accepts the full write. A power loss can still erase it.
-With `acks=0` the broker sends no reply. A retry can
-produce duplicates until producer idempotency is implemented.
+With `acks=0` the broker sends no reply. Retrying a batch without a
+producer ID can create duplicates.
 
 A consumer that processes offset `42` requests `43` next. It can replay
 the record by asking for `42` again. Fetch returns immediately without
@@ -131,9 +131,16 @@ the reserved range to `internal/producer-ids`. It can then issue IDs from
 memory. On restart it skips any unused IDs to avoid reusing one that a
 producer might still hold.
 
-`Produce` still rejects batches with producer IDs. Until the broker can
-detect retries, `ApiVersions` omits `InitProducerId` so clients keep
-using ordinary writes.
+For each producer, topic and partition, the worker remembers the latest
+successful batch's first sequence number, record count and base offset.
+Sequences start at zero and advance by one per record. A retry with the
+same sequence range gets the original base offset. Gaps, overlaps and
+older batches are rejected. This assumes one outstanding batch per
+producer per partition.
+
+The worker holds this state in memory until shutdown. After a restart,
+`Produce` rejects old producer IDs. `ApiVersions` omits `InitProducerId`
+until sequence recovery is implemented.
 
 ## Kafka compatibility
 

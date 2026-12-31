@@ -3,17 +3,7 @@ import socket
 import struct
 import subprocess
 
-from helpers import BROKER, broker, expect_bytes, frame
-
-
-def init_request(correlation, transaction=None):
-    header = struct.pack(">hhih", 22, 1, correlation, -1)
-    key = b"\xff\xff" if transaction is None else struct.pack(">h", len(transaction)) + transaction
-    return frame(header + key + struct.pack(">i", 60000))
-
-
-def init_response(correlation, producer_id, epoch=0, error=0):
-    return frame(struct.pack(">iihqh", correlation, 0, error, producer_id, epoch))
+from helpers import BROKER, broker, expect_bytes, init_request, init_response
 
 
 def test_ids_are_unique_across_connections_and_repeated_requests():

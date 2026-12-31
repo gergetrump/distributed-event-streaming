@@ -13,8 +13,9 @@ basic `Fetch` (v4), `ListOffsets` (v2, earliest and latest only),
 `OffsetFetch` (v4). Consumers assign partitions manually.
 Acknowledged records and committed offsets survive a broker process crash.
 
-Direct `InitProducerId` v1 requests can allocate producer IDs. The broker
-will advertise this API once it can safely handle idempotent writes.
+Direct `InitProducerId` v1 requests let producers retry their latest batch
+during one broker run. The broker keeps this API out of `ApiVersions`
+until it can recover producer sequences after a restart.
 See the [V1 architecture](docs/architecture.md).
 
 ## Build and test

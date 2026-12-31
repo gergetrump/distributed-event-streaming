@@ -84,3 +84,31 @@ def fetch_response(correlation, end, records=b"", error=0, partition=0):
     header = struct.pack(">iiih6si", correlation, 0, 1, 6, b"prices", 1)
     result = struct.pack(">ihqqii", partition, error, end, end, -1, len(records))
     return frame(header + result + records)
+
+
+def init_request(correlation, transaction=None):
+    header = struct.pack(">hhih", 22, 1, correlation, -1)
+    key = b"\xff\xff" if transaction is None else struct.pack(">h", len(transaction)) + transaction
+    return frame(header + key + struct.pack(">i", 60000))
+
+
+def init_response(correlation, producer_id, epoch=0, error=0):
+    return frame(struct.pack(">iihqh", correlation, 0, error, producer_id, epoch))
+
+
+def sequenced_prices(sequence, producer=0, epoch=0):
+    batch = bytearray(PRICES)
+    struct.pack_into(">qhi", batch, 43, producer, epoch, sequence)
+    # Kafka v2 covers the attributes through the last record with CRC32C.
+    crc = 0xffffffff
+    for byte in batch[21:]:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ (0x82f63b78 if crc & 1 else 0)
+    struct.pack_into(">I", batch, 17, crc ^ 0xffffffff)
+    return bytes(batch)
+
+
+def start_producer(client, producer=0):
+    client.sendall(init_request(1))
+    expect_bytes(client, init_response(1, producer))

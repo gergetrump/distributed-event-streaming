@@ -26,6 +26,7 @@ ProducerIdAllocator::ProducerIdAllocator(const std::filesystem::path &dataDir)
         }
     }
     // A previous process may have issued any ID below the saved limit.
+    first_ = limit_;
     next_ = limit_;
 }
 

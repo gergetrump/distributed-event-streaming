@@ -7,7 +7,7 @@ import pytest
 
 from helpers import (
     BROKER, PRICES, broker, expect_bytes, fetch_request, fetch_response, frame,
-    produce_request, produce_response,
+    produce_request, produce_response, sequenced_prices, start_producer,
 )
 
 SECOND = struct.pack(">q", 2) + PRICES[8:]
@@ -46,23 +46,30 @@ def test_only_one_broker_can_append_to_a_segment(tmp_path):
     assert start_once(tmp_path).returncode == 0
 
 
-def test_failed_partial_append_preserves_previous_batch_and_offset(tmp_path):
+@pytest.mark.parametrize("sequenced", [False, True])
+def test_failed_partial_append_preserves_previous_batch_and_offset(tmp_path, sequenced):
+    first = sequenced_prices(0) if sequenced else PRICES
+    second = sequenced_prices(2) if sequenced else PRICES
     options = ["--topic", "prices", "--data-dir", tmp_path, "--port", "0"]
     with subprocess.Popen([BROKER, *options], stdout=subprocess.PIPE, text=True) as process:
         try:
             port = int(process.stdout.readline().strip().split(":")[-1])
             with socket.create_connection(("127.0.0.1", port), timeout=3) as client:
-                client.sendall(produce_request(1))
+                if sequenced:
+                    start_producer(client)
+                client.sendall(produce_request(1, first))
                 expect_bytes(client, produce_response(1, 0))
 
                 cap = len(PRICES) + 10
                 limits = resource.prlimit(process.pid, resource.RLIMIT_FSIZE)
                 resource.prlimit(process.pid, resource.RLIMIT_FSIZE, (cap, limits[1]))
-                client.sendall(produce_request(2))
+                client.sendall(produce_request(2, second))
                 expect_bytes(client, produce_response(2, -1, error=56))
                 resource.prlimit(process.pid, resource.RLIMIT_FSIZE, limits)
-                client.sendall(produce_request(3))
+                client.sendall(produce_request(3, second))
                 expect_bytes(client, produce_response(3, 2))
+                client.sendall(fetch_request(4, 2))
+                expect_bytes(client, fetch_response(4, 4, struct.pack(">q", 2) + second[8:]))
         finally:
             process.terminate()
             process.wait(timeout=3)
