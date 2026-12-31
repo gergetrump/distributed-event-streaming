@@ -54,7 +54,7 @@ ProduceResult append(BrokerMetadata &broker, std::string_view name,
         return {invalidRequest};
     }
     // Leave room for a single-topic Fetch response containing the full batch.
-    if (partition.records.size() + singlePartitionOverhead + name.size() > broker.maxFrameBytes) {
+    if (partition.records.size() > maxFetchBatchBytes(broker.maxFrameBytes, name)) {
         return {messageTooLarge};
     }
 

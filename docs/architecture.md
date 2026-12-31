@@ -110,7 +110,9 @@ Startup checks that segment offsets are consecutive, validates the batches
 and rebuilds each segment's in-memory index. Only the newest segment can
 have an interrupted write. The broker removes an incomplete final batch
 there and resumes at the first unused offset. Gaps, corruption, incomplete
-older segments and batches over the frame limit stop startup.
+older segments and batches too large for a single-partition Fetch reply
+stop startup. If you lower `--max-frame-bytes`, leave room for the batch,
+48 bytes of response fields and the topic name.
 
 Each segment indexes its first batch, then the next batch starting at least
 `--index-interval-bytes` after the last indexed position (4 KiB by default).

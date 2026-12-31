@@ -141,6 +141,10 @@ def test_lower_frame_limit_does_not_truncate_existing_batch(tmp_path):
     segment.write_bytes(PRICES)
 
     assert start_once(tmp_path, "--max-frame-bytes", "80").returncode == 1
+    assert start_once(tmp_path, "--max-frame-bytes", "146").returncode == 1
+    with broker("--data-dir", tmp_path, "--max-frame-bytes", "147") as connect, connect() as client:
+        client.sendall(fetch_request(1, 0))
+        expect_bytes(client, fetch_response(1, 2, PRICES))
     assert segment.read_bytes() == PRICES
 
 

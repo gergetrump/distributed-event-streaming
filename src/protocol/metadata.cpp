@@ -1,4 +1,5 @@
 #include "metadata.hpp"
+#include "partition_request.hpp"
 #include "request_limits.hpp"
 
 #include <algorithm>
@@ -104,7 +105,7 @@ void BrokerMetadata::addTopic(std::string_view name) {
         throw std::invalid_argument("Invalid topic name: " + std::string(name));
     }
     auto config = logConfig;
-    config.maxBatchBytes = maxFrameBytes;
+    config.maxBatchBytes = maxFetchBatchBytes(maxFrameBytes, name);
     topics.try_emplace(std::string(name), topicDirectory(name), config);
 }
 

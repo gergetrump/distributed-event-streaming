@@ -60,6 +60,11 @@ inline constexpr std::size_t partitionOverhead = 30;
 inline constexpr std::size_t singlePartitionOverhead =
     responseOverhead + topicOverhead + partitionOverhead;
 
+inline std::size_t maxFetchBatchBytes(std::size_t frameBytes, std::string_view topic) {
+    const auto overhead = singlePartitionOverhead + topic.size();
+    return frameBytes > overhead ? frameBytes - overhead : 0;
+}
+
 template <typename Partition>
 std::size_t responseSize(const std::vector<TopicRequest<Partition>> &topics,
                          std::size_t bytesPerPartition = partitionOverhead) {
