@@ -9,13 +9,13 @@ systems and low-latency event processing.
 Kafka clients can publish, read and replay records on one broker.
 The broker advertises `ApiVersions` (v0–4), `Metadata` (v7), `Produce` (v7),
 basic `Fetch` (v4), `ListOffsets` (v2, earliest and latest only),
-`FindCoordinator` (v2, consumer groups only), `OffsetCommit` (v5) and
-`OffsetFetch` (v4). Consumers assign partitions manually.
+`FindCoordinator` (v2, consumer groups only), `OffsetCommit` (v5),
+`OffsetFetch` (v4) and `InitProducerId` (v1, non-transactional).
+Consumers assign partitions manually.
 Acknowledged records and committed offsets survive a broker process crash.
 
-Producers using `InitProducerId` v1 directly can retry their latest batch
-after a broker restart, even if retention removed the records.
-The API remains unadvertised pending Kafka client testing.
+An idempotent producer can retry its latest batch after a broker
+restart, even if retention removed the records.
 See the [V1 architecture](docs/architecture.md).
 
 ## Build and test
@@ -78,8 +78,13 @@ Remaining offsets stay unchanged. Fetching an expired offset returns
 With `kcat`, use `-o beginning` to replay from the first retained record or
 `-o end` to wait for new records. Both work after old segments expire.
 
-Use uncompressed, non-idempotent producers. Fetch returns immediately,
-even when no records are available.
+Use uncompressed batches. For idempotent publishing with `librdkafka`,
+set `enable.idempotence=true` and `max.in.flight.requests.per.connection=1`.
+The broker recognizes retries of the latest batch per producer and partition.
+The [producer test](tests/integration/test_kafka_producer.py) drops an
+acknowledgement and checks that the retry keeps the original offset.
+
+Fetch returns immediately, even when no records are available.
 
 To resume after a restart, commit the next offset to read and reuse the
 same group ID. Assign the partition without specifying a starting offset.

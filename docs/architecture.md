@@ -22,7 +22,7 @@ while it waits. A slow reader holds its reply but frees the worker slot.
 The connection and frame limits bound how much data can accumulate.
 
 The worker handles `ApiVersions`, `Metadata`, `Produce`, `Fetch`, `ListOffsets`,
-`FindCoordinator`, `OffsetCommit` and `OffsetFetch`.
+`FindCoordinator`, `OffsetCommit`, `OffsetFetch` and `InitProducerId`.
 Each topic configured at startup has one partition log for partition 0.
 
 One worker can check for retries, assign offsets and append batches without
@@ -141,7 +141,8 @@ producer per partition.
 On restart, each partition rebuilds producer state as it validates its
 segments. Only complete batches advance the sequence. A producer ID from
 a previous run is accepted only on partitions with a recovered batch for
-that ID. `InitProducerId` remains unadvertised pending client testing.
+that ID. Restarting the producer itself starts a new session. Sending the
+same prices in that session can create duplicates.
 
 Before deleting a segment that contains a producer's latest batch, the
 broker saves the sequence ranges and offsets that would otherwise be lost

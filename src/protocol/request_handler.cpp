@@ -22,7 +22,6 @@ struct ApiVersionRange {
 };
 
 constexpr ApiVersionRange apiVersions{18, 0, 4};
-// Advertise InitProducerId only once Produce can safely deduplicate retries.
 constexpr ApiVersionRange supportedApis[]{
     {produceKey, produceVersion, produceVersion},
     {fetchKey, fetchVersion, fetchVersion},
@@ -31,7 +30,8 @@ constexpr ApiVersionRange supportedApis[]{
     {offsetCommitKey, offsetCommitVersion, offsetCommitVersion},
     {offsetFetchKey, offsetFetchVersion, offsetFetchVersion},
     {findCoordinatorKey, findCoordinatorVersion, findCoordinatorVersion},
-    apiVersions};
+    apiVersions,
+    {initProducerIdKey, initProducerIdVersion, initProducerIdVersion}};
 constexpr std::int16_t unsupportedVersion = 35;
 constexpr std::int16_t invalidRequest = 42;
 
