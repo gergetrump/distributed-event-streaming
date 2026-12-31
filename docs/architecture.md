@@ -123,6 +123,18 @@ requests none. For a requested partition, `-1` means no commit exists.
 A saved offset stays unchanged even if retention has since removed that
 record. The consumer decides how to handle an out-of-range fetch.
 
+## Producer IDs
+
+`InitProducerId` v1 assigns a non-transactional producer an ID and epoch 0.
+The worker reserves 1,000 IDs at a time by appending the first ID beyond
+the reserved range to `internal/producer-ids`. It can then issue IDs from
+memory. On restart it skips any unused IDs to avoid reusing one that a
+producer might still hold.
+
+`Produce` still rejects batches with producer IDs. Until the broker can
+detect retries, `ApiVersions` omits `InitProducerId` so clients keep
+using ordinary writes.
+
 ## Kafka compatibility
 
 V1 targets the Kafka APIs needed for topic discovery and creation,

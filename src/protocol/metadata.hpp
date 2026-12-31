@@ -4,6 +4,7 @@
 #include "binary_writer.hpp"
 #include "storage/offset_store.hpp"
 #include "storage/partition_log.hpp"
+#include "storage/producer_id_allocator.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -26,6 +27,7 @@ struct BrokerMetadata {
     std::filesystem::path dataDir = "data";
     storage::LogConfig logConfig{};
     std::optional<storage::OffsetStore> offsets;
+    std::optional<storage::ProducerIdAllocator> producerIds;
 
     void addTopic(std::string_view name);
 };

@@ -34,6 +34,7 @@ add_library(storage STATIC
     src/storage/log_segment.cpp
     src/storage/offset_store.cpp
     src/storage/partition_log.cpp
+    src/storage/producer_id_allocator.cpp
 )
 target_include_directories(storage PUBLIC src)
 target_link_libraries(storage PRIVATE codec)
@@ -43,6 +44,7 @@ target_compile_options(storage PRIVATE -Wall -Wextra -Wpedantic)
 add_library(protocol STATIC
     src/protocol/fetch.cpp
     src/protocol/find_coordinator.cpp
+    src/protocol/init_producer_id.cpp
     src/protocol/list_offsets.cpp
     src/protocol/metadata.cpp
     src/protocol/offset_commit.cpp
@@ -84,6 +86,7 @@ if(BUILD_TESTING)
         tests/unit/storage/offset_index_test.cpp
         tests/unit/storage/offset_store_test.cpp
         tests/unit/storage/partition_log_test.cpp
+        tests/unit/storage/producer_id_allocator_test.cpp
     )
     target_link_libraries(broker_tests PRIVATE protocol crc32c GTest::gtest_main)
 

@@ -78,6 +78,7 @@ int main(int argc, char **argv) {
         }
         if (!framed_echo && !config.raw_echo) {
             broker.offsets.emplace(broker.dataDir, broker.logConfig);
+            broker.producerIds.emplace(broker.dataDir);
         }
         TcpServer::Handler handler = [&broker](const TcpServer::Bytes &request) {
             return protocol::handleRequest(request, broker);

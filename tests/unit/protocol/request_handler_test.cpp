@@ -85,8 +85,8 @@ TEST(ApiVersions, RejectsIncompleteBodiesAndTrailingData) {
 
 TEST(RequestHandler, RejectsUnimplementedApis) {
     protocol::BrokerMetadata broker{};
-    const Bytes initProducerId{0, 22, 0, 0, 0, 0, 0, 1, 0, 0};
-    EXPECT_THROW(protocol::handleRequest(initProducerId, broker), std::invalid_argument);
+    const Bytes createTopics{0, 19, 0, 0, 0, 0, 0, 1, 0, 0};
+    EXPECT_THROW(protocol::handleRequest(createTopics, broker), std::invalid_argument);
 }
 
 TEST(ListOffsets, EnforcesExactResponseFrameLimit) {
@@ -359,4 +359,27 @@ TEST(OffsetFetch, RejectsMalformedRequestsAndUnsupportedVersions) {
     }
     request[3] = 0;
     EXPECT_THROW(protocol::handleRequest(request, broker), std::invalid_argument);
+}
+
+TEST(InitProducerId, ValidatesTheEntireRequestAndResponseLimitBeforeAllocation) {
+    TempDir dir;
+    protocol::BrokerMetadata broker{};
+    broker.producerIds.emplace(dir.path);
+    Bytes request{0, 22, 0, 1, 0, 0, 0, 42, 0, 0, 0xff, 0xff, 0, 0, 0, 0};
+    for (std::size_t length = 10; length < request.size(); ++length) {
+        EXPECT_THROW(protocol::handleRequest(std::span{request}.first(length), broker),
+                     std::out_of_range);
+    }
+    request.push_back(0);
+    EXPECT_THROW(protocol::handleRequest(request, broker), std::invalid_argument);
+    request.pop_back();
+    request[3] = 0;
+    EXPECT_THROW(protocol::handleRequest(request, broker), std::invalid_argument);
+    request[3] = 1;
+    broker.maxFrameBytes = 19;
+    EXPECT_THROW(protocol::handleRequest(request, broker), std::length_error);
+    broker.maxFrameBytes = 20;
+    Bytes expected(20, 0);
+    expected[3] = 42;
+    EXPECT_EQ(protocol::handleRequest(request, broker), expected);
 }

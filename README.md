@@ -7,11 +7,14 @@ systems and low-latency event processing.
 ## Status
 
 Kafka clients can publish, read and replay records on one broker.
-The broker supports `ApiVersions` (v0–4), `Metadata` (v7), `Produce` (v7),
+The broker advertises `ApiVersions` (v0–4), `Metadata` (v7), `Produce` (v7),
 basic `Fetch` (v4), `ListOffsets` (v2, earliest and latest only),
 `FindCoordinator` (v2, consumer groups only), `OffsetCommit` (v5) and
 `OffsetFetch` (v4). Consumers assign partitions manually.
 Acknowledged records and committed offsets survive a broker process crash.
+
+Direct `InitProducerId` v1 requests can allocate producer IDs. The broker
+will advertise this API once it can safely handle idempotent writes.
 See the [V1 architecture](docs/architecture.md).
 
 ## Build and test

@@ -1,6 +1,7 @@
 #include "request_handler.hpp"
 #include "fetch.hpp"
 #include "find_coordinator.hpp"
+#include "init_producer_id.hpp"
 #include "list_offsets.hpp"
 #include "offset_commit.hpp"
 #include "offset_fetch.hpp"
@@ -21,6 +22,7 @@ struct ApiVersionRange {
 };
 
 constexpr ApiVersionRange apiVersions{18, 0, 4};
+// Advertise InitProducerId only once Produce can safely deduplicate retries.
 constexpr ApiVersionRange supportedApis[]{
     {produceKey, produceVersion, produceVersion},
     {fetchKey, fetchVersion, fetchVersion},
@@ -147,6 +149,12 @@ std::vector<std::uint8_t> handleRequest(std::span<const std::uint8_t> payload,
             throw std::invalid_argument("Unsupported FindCoordinator version");
         }
         handleFindCoordinator(reader, writer, broker);
+        break;
+    case initProducerIdKey:
+        if (request.apiVersion != initProducerIdVersion) {
+            throw std::invalid_argument("Unsupported InitProducerId version");
+        }
+        handleInitProducerId(reader, writer, broker);
         break;
     case apiVersions.key:
         writeApiVersions(writer, request, readApiVersions(reader, request));
