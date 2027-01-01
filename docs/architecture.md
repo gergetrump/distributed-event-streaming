@@ -135,11 +135,17 @@ member waits for existing members to rejoin without holding a worker slot.
 The broker excludes members that miss the rebalance deadline. Only the
 leader receives the member list.
 
-Membership lives in memory. The broker allows 100 groups with up to 100
-members each and budgets one frame per group for protocol data and reply
-fields. Session timeouts must be 6 seconds to 30 minutes. Heartbeat-based
-expiry and partition assignment are pending, so `JoinGroup` stays out of
-`ApiVersions`. Clients still need manual assignment.
+With [SyncGroup v2](../tests/integration/test_sync_group.py), the leader
+submits assignments for the current generation. Each member receives its
+own bytes, or an empty assignment if omitted. Early followers wait without
+holding a worker slot. A new rebalance or a missed assignment deadline
+wakes them with `REBALANCE_IN_PROGRESS`. Retries in a stable generation
+return the saved assignment.
+
+Membership and assignments live in memory. The broker allows 100 groups
+with up to 100 members each. Session timeouts must be 6 seconds to 30
+minutes. Both group APIs remain outside `ApiVersions` until the rest of
+the subscription flow is ready. Clients still need manual assignment.
 
 ## Broker options
 

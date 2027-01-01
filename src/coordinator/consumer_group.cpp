@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -50,23 +51,60 @@ void ConsumerGroup::beginRebalance(std::int32_t timeout) {
     if (!lifecycle.tryTransition(GroupState::PreparingRebalance)) {
         throw std::logic_error("Cannot begin rebalance");
     }
-    for (const auto &member : members) {
+    notifySyncWaiters();
+    for (auto &member : members) {
+        member.assignment.clear();
         timeout = std::max(timeout, member.rebalanceTimeoutMs);
     }
     deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
 }
 
+void ConsumerGroup::checkDeadline() {
+    if (std::chrono::steady_clock::now() < deadline) {
+        return;
+    }
+    if (lifecycle.state() == GroupState::CompletingRebalance) {
+        beginRebalance(0);
+    } else if (lifecycle.state() == GroupState::PreparingRebalance) {
+        completeRebalance();
+    }
+}
+
 void ConsumerGroup::completeRebalance() {
     // At the deadline only the members that rejoined participate in this generation.
     std::erase_if(members, [](const Member &member) { return !member.joined; });
-    if (members.empty() || !lifecycle.tryTransition(GroupState::CompletingRebalance)) {
+    if (members.empty()) {
+        if (!lifecycle.tryTransition(GroupState::Empty)) {
+            throw std::logic_error("Cannot empty consumer group");
+        }
+        return;
+    }
+    if (!lifecycle.tryTransition(GroupState::CompletingRebalance)) {
         throw std::logic_error("Cannot complete rebalance");
     }
+    const auto timeout =
+        std::ranges::max(members | std::views::transform(&Member::rebalanceTimeoutMs));
+    deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
     protocol = selectProtocol(members.front());
     generation = generation == INT32_MAX ? 1 : generation + 1;
     for (auto &member : members) {
         auto notify = std::exchange(member.joined, {});
         notify();
+    }
+}
+
+void ConsumerGroup::completeSync() {
+    if (!lifecycle.tryTransition(GroupState::Stable)) {
+        throw std::logic_error("Cannot stabilize consumer group");
+    }
+    notifySyncWaiters();
+}
+
+void ConsumerGroup::notifySyncWaiters() {
+    for (auto &member : members) {
+        if (auto notify = std::exchange(member.synced, {})) {
+            notify(member);
+        }
     }
 }
 

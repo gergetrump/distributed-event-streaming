@@ -167,10 +167,7 @@ void handleJoinGroup(BinaryReader &reader, BinaryWriter &writer, BrokerMetadata 
         found = broker.groups.try_emplace(request.group).first;
     }
     auto &group = found->second;
-    if (group.lifecycle.state() == GroupState::PreparingRebalance &&
-        std::chrono::steady_clock::now() >= group.deadline) {
-        group.completeRebalance();
-    }
+    group.checkDeadline();
     auto existing = std::ranges::find(group.members, member.id, &Member::id);
     if (!newMember && existing == group.members.end()) {
         return writeError(writer, unknownMemberId);
@@ -179,7 +176,10 @@ void handleJoinGroup(BinaryReader &reader, BinaryWriter &writer, BrokerMetadata 
         if (existing->joined) {
             return writeError(writer, rebalanceInProgress);
         }
-        if (group.lifecycle.state() == GroupState::CompletingRebalance &&
+        const auto state = group.lifecycle.state();
+        const bool stableFollower =
+            state == GroupState::Stable && existing != group.members.begin();
+        if ((state == GroupState::CompletingRebalance || stableFollower) &&
             existing->protocols == member.protocols) {
             existing->sessionTimeoutMs = member.sessionTimeoutMs;
             existing->rebalanceTimeoutMs = member.rebalanceTimeoutMs;

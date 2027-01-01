@@ -56,6 +56,7 @@ add_library(protocol STATIC
     src/protocol/produce.cpp
     src/protocol/request_header.cpp
     src/protocol/request_handler.cpp
+    src/protocol/sync_group.cpp
 )
 target_link_libraries(protocol PUBLIC storage codec)
 target_compile_features(protocol PUBLIC cxx_std_23)

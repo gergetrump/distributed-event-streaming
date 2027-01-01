@@ -88,8 +88,8 @@ TEST(RequestHeader, SelectsHeaderFormatByApiKeyAndVersion) {
         std::uint8_t key;
         std::uint8_t firstFlexibleVersion;
     };
-    const Boundary boundaries[]{{0, 9},  {1, 12}, {2, 6},  {3, 9},  {8, 8}, {9, 6},
-                                {10, 3}, {11, 6}, {18, 3}, {19, 5}, {22, 2}};
+    const Boundary boundaries[]{{0, 9},  {1, 12}, {2, 6},  {3, 9},  {8, 8},  {9, 6},
+                                {10, 3}, {11, 6}, {14, 4}, {18, 3}, {19, 5}, {22, 2}};
     for (const auto [key, version] : boundaries) {
         SCOPED_TRACE(static_cast<int>(key));
         std::uint8_t data[]{0, key, 0, version, 0, 0, 0, 1, 0xff, 0xff, 0, 0x2a};

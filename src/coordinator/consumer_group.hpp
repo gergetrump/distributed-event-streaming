@@ -22,6 +22,8 @@ struct Member {
     std::int32_t rebalanceTimeoutMs;
     std::vector<Protocol> protocols;
     std::function<void()> joined;
+    std::vector<std::uint8_t> assignment{};
+    std::function<void(const Member &)> synced{};
 };
 
 struct ConsumerGroup {
@@ -32,8 +34,13 @@ struct ConsumerGroup {
     std::chrono::steady_clock::time_point deadline;
 
     [[nodiscard]] std::string selectProtocol(const Member &candidate) const;
+    void checkDeadline();
     void beginRebalance(std::int32_t timeout);
     void completeRebalance();
+    void completeSync();
+
+  private:
+    void notifySyncWaiters();
 };
 
 } // namespace coordinator

@@ -8,6 +8,7 @@
 #include "offset_commit.hpp"
 #include "offset_fetch.hpp"
 #include "produce.hpp"
+#include "sync_group.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -146,6 +147,12 @@ std::vector<std::uint8_t> handleRequest(std::span<const std::uint8_t> payload,
             throw std::invalid_argument("Unsupported OffsetFetch version");
         }
         handleOffsetFetch(reader, writer, broker);
+        break;
+    case syncGroupKey:
+        if (request.apiVersion != syncGroupVersion) {
+            throw std::invalid_argument("Unsupported SyncGroup version");
+        }
+        handleSyncGroup(reader, writer, broker, pending);
         break;
     case joinGroupKey:
         if (request.apiVersion != joinGroupVersion) {
