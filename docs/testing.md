@@ -20,6 +20,7 @@ the supported Kafka APIs with `librdkafka` clients and raw TCP requests.
 | --- | --- |
 | [Crash during publishing](../tests/integration/test_process_crashes.py). Send 512 batches and kill the broker after reading 32 acknowledgements. | All 32 acknowledged batches survive. More may survive if the broker wrote them before the producer saw the replies. Replay must contain only whole batches in order, without gaps. |
 | [Crash with two consumer groups connected](../tests/integration/test_process_crashes.py). Kill the broker after the groups commit offsets 4,000 and 7,000. | Each group resumes at its own offset and reads through offset 9,999. |
+| [Crash with a live subscriber](../tests/integration/test_process_crashes.py). Restart the broker on the same port after the subscriber commits position 1 and reads offset 1. | The same client rejoins with a new member ID, receives offset 1 again and commits position 2. |
 | [Partial write](../tests/integration/test_storage.py). Limit the file size so only ten bytes of the next batch fit. | The broker reports a write error. The previous batch stays readable and a retry gets the next unused offset, even after restart. |
 
 ### Client failures
@@ -27,7 +28,9 @@ the supported Kafka APIs with `librdkafka` clients and raw TCP requests.
 | Simulation | Expected behaviour |
 | --- | --- |
 | [Producer crash](../tests/integration/test_process_crashes.py). Hold the acknowledgement, kill the producer and resend the price in a new session. | The same price appears at two consecutive offsets. Deduplication only applies within a producer session. |
-| [Consumer crash](../tests/integration/test_process_crashes.py). Commit offset 4,000, read 500 more prices and kill the consumer before its next commit. | The consumer resumes at 4,000 and receives those 500 prices again. |
+| [Manually assigned consumer crash](../tests/integration/test_process_crashes.py). Commit offset 4,000, read 500 more prices and kill the consumer before its next commit. | The consumer resumes at 4,000 and receives those 500 prices again. |
+| [Subscriber crash after commit](../tests/integration/test_process_crashes.py). Split two topics between two subscribers. Kill one after it commits position 1. | The surviving member takes over the other topic after session expiry and reads offset 1. |
+| [Subscriber crash before commit](../tests/integration/test_process_crashes.py). Kill the subscriber after it reads offset 1 but before it commits position 2. | Its replacement reads offset 1 again, then offset 2. |
 
 ### Network and concurrency failures
 
@@ -53,7 +56,7 @@ Run the full suite, including the startup check.
 ctest --test-dir build --output-on-failure
 ```
 
-Run just the seven scenarios, including their retry and storage variants.
+Run just the ten scenarios, including their retry and storage variants.
 
 ```sh
 .venv/bin/python -m pytest -q \

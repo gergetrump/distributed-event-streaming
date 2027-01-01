@@ -111,6 +111,6 @@ if(BUILD_TESTING)
     set_tests_properties(broker_integration PROPERTIES
         LABELS integration
         ENVIRONMENT "BROKER_EXECUTABLE=$<TARGET_FILE:broker>"
-        TIMEOUT 40
+        TIMEOUT 75
     )
 endif()

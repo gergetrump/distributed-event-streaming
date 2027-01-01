@@ -66,7 +66,7 @@ The same prices should appear at the same offsets.
 - [Architecture](docs/architecture.md) covers storage, recovery and idempotent retries.
 - [Kafka compatibility](docs/architecture.md#kafka-compatibility) lists API versions and client settings.
 - [Broker options](docs/architecture.md#broker-options) lists defaults and retention settings.
-- [Testing](docs/testing.md) explains how to reproduce seven failure scenarios.
+- [Testing](docs/testing.md) explains how to reproduce ten failure scenarios.
 
 ## Roadmap
 

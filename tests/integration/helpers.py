@@ -13,9 +13,9 @@ BROKER = Path(os.environ.get("BROKER_EXECUTABLE", DEFAULT_BROKER)).resolve()
 
 
 @contextmanager
-def broker(*options, kill_on_exit=False):
+def broker(*options, kill_on_exit=False, port=0):
     with TemporaryDirectory() as workdir, subprocess.Popen(
-        [BROKER, "--port", "0", *options], cwd=workdir, stdout=subprocess.PIPE, text=True
+        [BROKER, "--port", str(port), *options], cwd=workdir, stdout=subprocess.PIPE, text=True
     ) as process:
         try:
             address = process.stdout.readline().strip()

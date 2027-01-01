@@ -2,6 +2,7 @@ import multiprocessing
 import signal
 from contextlib import ExitStack, closing, contextmanager
 from threading import Event
+from time import monotonic
 
 from confluent_kafka import Consumer, Producer, TopicPartition
 from confluent_kafka.admin import AdminClient, NewTopic
@@ -48,9 +49,9 @@ def consumer(address, group):
     return reader
 
 
-def read_prices(reader, start, stop):
+def read_prices(reader, start, stop, timeout=3):
     for offset in range(start, stop):
-        message = reader.poll(3)
+        message = reader.poll(timeout)
         assert message is not None and message.error() is None
         assert (message.offset(), message.value()) == (offset, str(offset).encode())
 
@@ -166,3 +167,102 @@ def test_consumer_crash_replays_500_uncommitted_prices():
 
         with closing(consumer(address, "analytics")) as reader:
             read_prices(reader, 4000, 5000)
+
+
+def subscriber(address, topics):
+    reader = Consumer({
+        "bootstrap.servers": address,
+        "group.id": "analytics",
+        "enable.auto.commit": False,
+        "auto.offset.reset": "earliest",
+        "session.timeout.ms": 6000,
+        "heartbeat.interval.ms": 250,
+        "partition.assignment.strategy": "roundrobin",
+    })
+    reader.subscribe(topics)
+    return reader
+
+
+def test_live_subscriber_rejoins_after_broker_crash(tmp_path):
+    options = ("--data-dir", tmp_path, "--topic", "prices")
+    with ExitStack() as clients:
+        with broker(*options, kill_on_exit=True) as connect:
+            address = endpoint(connect)
+            publish(address, 2)
+            reader = clients.enter_context(closing(subscriber(address, ["prices"])))
+            read_prices(reader, 0, 1)
+            commit(reader, 1)
+            read_prices(reader, 1, 2)
+            previous = reader.memberid()
+            assert previous
+
+        with broker(*options, port=address.split(":")[1]):
+            read_prices(reader, 1, 2, timeout=12)
+            assert reader.memberid() and reader.memberid() != previous
+            commit(reader, 2)
+
+
+def process_before_crash(address, processed):
+    with closing(subscriber(address, ["prices"])) as reader:
+        read_prices(reader, 0, 1)
+        commit(reader, 1)
+        read_prices(reader, 1, 2)
+        processed.set()
+        signal.pause()
+
+
+def test_replacement_subscriber_replays_only_uncommitted_prices():
+    with broker("--topic", "prices") as connect:
+        address = endpoint(connect)
+        publish(address, 3)
+        processed = multiprocessing.get_context("spawn").Event()
+        with crash_client(process_before_crash, address, processed):
+            assert processed.wait(5)
+
+        with closing(subscriber(address, ["prices"])) as replacement:
+            read_prices(replacement, 1, 3, timeout=12)
+            commit(replacement, 3)
+
+
+def commit_assigned_topic(address, committed):
+    with closing(subscriber(address, ["prices", "trades"])) as reader:
+        record = reader.poll(8)
+        assert record is not None and record.error() is None
+        assert (record.offset(), record.value()) == (0, b"65000")
+        saved, = reader.commit(message=record, asynchronous=False)
+        assert saved.error is None and saved.offset == 1
+        committed.set()
+        signal.pause()
+
+
+def wait_for_topics(reader, count):
+    deadline = monotonic() + 5
+    while monotonic() < deadline:
+        assert reader.poll(0.05) is None
+        assigned = reader.assignment()
+        if len(assigned) == count:
+            return [p.topic for p in assigned]
+    raise AssertionError(f"Expected {count} partitions, got {reader.assignment()}")
+
+
+def test_live_subscriber_takes_over_after_session_expiry():
+    topics = ["prices", "trades"]
+    with broker("--topic", "prices", "--topic", "trades") as connect, connect() as client:
+        address = endpoint(connect)
+        with closing(subscriber(address, topics)) as survivor:
+            wait_for_topics(survivor, 2)
+            committed = multiprocessing.get_context("spawn").Event()
+            with crash_client(commit_assigned_topic, address, committed):
+                own, = wait_for_topics(survivor, 1)
+                other, = set(topics) - {own}
+                client.sendall(produce_request(1, topic=other.encode()))
+                expect_bytes(client, produce_response(1, 0, topic=other.encode()))
+                assert committed.wait(5)
+
+            # A lost TCP connection alone must not end the six-second session.
+            assert survivor.poll(1) is None
+            assert [p.topic for p in survivor.assignment()] == [own]
+            record = survivor.poll(12)
+            assert record is not None and record.error() is None
+            assert (record.topic(), record.offset(), record.value()) == (other, 1, b"65010")
+            assert sorted(p.topic for p in survivor.assignment()) == topics

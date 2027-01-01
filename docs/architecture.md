@@ -131,6 +131,10 @@ must be empty or null.
 
 ### Consumer groups
 
+The broker supports dynamic membership with the classic group protocol.
+Static membership and the newer consumer group protocol (KIP-848) are
+unsupported.
+
 Direct [JoinGroup v3 tests](../tests/integration/test_join_group.py) cover
 member registration, leader selection and protocol negotiation. A new
 member waits for existing members to rejoin without holding a worker slot.
@@ -163,7 +167,8 @@ require an empty group.
 Membership and assignments live in memory. The broker allows 100 groups
 with up to 100 members each. Session timeouts must be 6 seconds to 30
 minutes. Restarting the broker clears membership and assignments.
-Committed offsets survive.
+Committed offsets survive. A [live subscriber](../tests/integration/test_process_crashes.py)
+rejoins with a new member ID and can receive uncommitted records again.
 
 The [subscription tests](../tests/integration/test_consumer_resume.py)
 use `librdkafka` with two single-partition topics and the round-robin
