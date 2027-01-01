@@ -79,6 +79,7 @@ if(BUILD_TESTING)
     FetchContent_MakeAvailable(googletest)
 
     add_executable(broker_tests
+        tests/unit/coordinator/group_state_machine_test.cpp
         tests/unit/network/frame_test.cpp
         tests/unit/protocol/binary_reader_test.cpp
         tests/unit/protocol/binary_writer_test.cpp
