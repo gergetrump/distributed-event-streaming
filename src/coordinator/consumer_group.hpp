@@ -24,6 +24,9 @@ struct Member {
     std::function<void()> joined;
     std::vector<std::uint8_t> assignment{};
     std::function<void(const Member &)> synced{};
+    std::chrono::steady_clock::time_point sessionDeadline{};
+
+    void renewSession();
 };
 
 struct ConsumerGroup {

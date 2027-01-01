@@ -2,6 +2,7 @@
 #include "create_topics.hpp"
 #include "fetch.hpp"
 #include "find_coordinator.hpp"
+#include "heartbeat.hpp"
 #include "init_producer_id.hpp"
 #include "join_group.hpp"
 #include "list_offsets.hpp"
@@ -147,6 +148,12 @@ std::vector<std::uint8_t> handleRequest(std::span<const std::uint8_t> payload,
             throw std::invalid_argument("Unsupported OffsetFetch version");
         }
         handleOffsetFetch(reader, writer, broker);
+        break;
+    case heartbeatKey:
+        if (request.apiVersion != heartbeatVersion) {
+            throw std::invalid_argument("Unsupported Heartbeat version");
+        }
+        handleHeartbeat(reader, writer, broker);
         break;
     case syncGroupKey:
         if (request.apiVersion != syncGroupVersion) {

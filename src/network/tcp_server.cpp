@@ -40,8 +40,8 @@ void reportFailure(std::exception_ptr failure) {
 
 } // namespace
 
-TcpServer::TcpServer(ServerConfig config, Handler handler)
-    : config_(config), handler_(std::move(handler)),
+TcpServer::TcpServer(ServerConfig config, Handler handler, std::function<void()> maintenance)
+    : config_(config), handler_(std::move(handler)), maintenance_(std::move(maintenance)),
       acceptor_(network_, {asio::ip::address_v4::loopback(), config.port}),
       worker_slots_(network_, config.queue_depth) {}
 
@@ -55,6 +55,9 @@ void TcpServer::run() {
             std::rethrow_exception(error);
         }
     });
+    if (maintenance_) {
+        scheduleMaintenance();
+    }
     network_.run();
     worker_.join();
 }
@@ -183,7 +186,24 @@ asio::awaitable<void> TcpServer::serve(Socket &socket) {
     }
 }
 
+void TcpServer::scheduleMaintenance() {
+    if (!acceptor_.is_open()) {
+        return;
+    }
+    maintenance_timer_.expires_after(std::chrono::milliseconds(100));
+    maintenance_timer_.async_wait([this](asio::error_code error) {
+        if (!error) {
+            asio::post(worker_, [this] {
+                maintenance_();
+                // Only schedule the next check once this one has finished.
+                asio::post(network_, [this] { scheduleMaintenance(); });
+            });
+        }
+    });
+}
+
 void TcpServer::shutdown() {
+    maintenance_timer_.cancel();
     acceptor_.close();
     for (auto *timer : waiting_) {
         timer->cancel();

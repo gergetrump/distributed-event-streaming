@@ -48,6 +48,14 @@ void writeTopic(BinaryWriter &writer, std::string_view name, const BrokerMetadat
 
 } // namespace
 
+void BrokerMetadata::expireGroups() {
+    std::erase_if(groups, [](auto &entry) {
+        auto &group = entry.second;
+        group.checkDeadline();
+        return group.lifecycle.state() == coordinator::GroupState::Empty;
+    });
+}
+
 bool validTopicName(std::string_view name) {
     return !name.empty() && name.size() <= 249 && name != "." && name != ".." &&
            std::ranges::all_of(name, [](char c) {

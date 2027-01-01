@@ -1,23 +1,8 @@
 import struct
 import time
 
-import pytest
-
-from group_helpers import join, join_response, string
-from helpers import broker, expect_bytes, frame
-
-
-def sync(member, generation, assignments=(), group=b"analytics"):
-    header = struct.pack(">hhih", 14, 2, 43, -1)
-    body = string(group) + struct.pack(">i", generation) + string(member)
-    body += struct.pack(">i", len(assignments))
-    for target, assignment in assignments:
-        body += string(target) + frame(assignment)
-    return frame(header + body)
-
-
-def expect_sync(client, assignment=b"", error=0):
-    expect_bytes(client, frame(struct.pack(">iih", 43, 0, error) + frame(assignment)))
+from group_helpers import expect_sync, expect_waiting, join, join_pair, join_response, sync
+from helpers import broker, frame
 
 
 def test_leader_retry_returns_original_assignment():
@@ -29,25 +14,6 @@ def test_leader_retry_returns_original_assignment():
         with connect() as retry:
             retry.sendall(sync(leader, 1, [(leader, b"changed")]))
             expect_sync(retry, b"prices\x00")
-
-
-def expect_waiting(client):
-    client.settimeout(0.05)
-    with pytest.raises(TimeoutError):
-        client.recv(1)
-    client.settimeout(3)
-
-
-def join_pair(first, second, timeout=30000):
-    first.sendall(join(timeout=timeout))
-    leader = join_response(first)[4]
-    second.sendall(join(timeout=timeout))
-    expect_waiting(second)
-    first.sendall(join(leader, timeout=timeout))
-    assert join_response(first)[:2] == (0, 2)
-    result = join_response(second)
-    assert result[:2] == (0, 2)
-    return leader, result[4]
 
 
 def test_follower_waits_without_holding_the_only_worker_slot():

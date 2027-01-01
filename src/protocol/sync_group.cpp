@@ -109,6 +109,7 @@ void handleSyncGroup(BinaryReader &reader, BinaryWriter &writer, BrokerMetadata 
         }
     }
     if (group.lifecycle.state() == GroupState::Stable) {
+        member->renewSession();
         return writeSync(writer, 0, member->assignment);
     }
     if (group.lifecycle.state() != GroupState::CompletingRebalance || member->synced) {
@@ -126,6 +127,7 @@ void handleSyncGroup(BinaryReader &reader, BinaryWriter &writer, BrokerMetadata 
             recipient.assignment.assign(it->second.begin(), it->second.end());
         }
     }
+    member->renewSession();
     group.completeSync();
     writeSync(writer, 0, member->assignment);
 }

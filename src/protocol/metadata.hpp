@@ -35,6 +35,7 @@ struct BrokerMetadata {
 
     [[nodiscard]] std::filesystem::path topicDirectory(std::string_view name) const;
     void openTopics(std::span<const std::string_view> requested);
+    void expireGroups();
     void addTopic(std::string_view name);
 };
 

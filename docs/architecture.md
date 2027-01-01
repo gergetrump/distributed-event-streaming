@@ -142,10 +142,15 @@ holding a worker slot. A new rebalance or a missed assignment deadline
 wakes them with `REBALANCE_IN_PROGRESS`. Retries in a stable generation
 return the saved assignment.
 
+[Heartbeat v2](../tests/integration/test_heartbeat.py) renews a member's
+session only for the current generation. The worker checks deadlines
+even when no requests arrive. If a member expires, the remaining members
+must rejoin. Their next heartbeat returns `REBALANCE_IN_PROGRESS`.
+
 Membership and assignments live in memory. The broker allows 100 groups
 with up to 100 members each. Session timeouts must be 6 seconds to 30
-minutes. Both group APIs remain outside `ApiVersions` until the rest of
-the subscription flow is ready. Clients still need manual assignment.
+minutes. The broker omits these three APIs from `ApiVersions` while
+subscriptions are in development. Clients still need manual assignment.
 
 ## Broker options
 

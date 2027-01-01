@@ -8,6 +8,7 @@
 #include <csignal>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -115,10 +116,13 @@ int main(int argc, char **argv) {
                                                network::PendingReply &pending) {
             return protocol::handleRequest(request, broker, &pending);
         };
+        std::function<void()> maintenance;
         if (framed_echo || config.raw_echo) {
             handler = [](TcpServer::Bytes request, network::PendingReply &) { return request; };
+        } else {
+            maintenance = [&broker] { broker.expireGroups(); };
         }
-        TcpServer server(config, std::move(handler));
+        TcpServer server(config, std::move(handler), std::move(maintenance));
         broker.port = server.port();
         std::cout << "Broker listening on 127.0.0.1:" << broker.port << std::endl;
         if (!smoke_test) {

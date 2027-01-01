@@ -1,7 +1,9 @@
 import struct
 from io import BytesIO
 
-from helpers import frame
+import pytest
+
+from helpers import expect_bytes, frame
 
 
 def string(value):
@@ -36,3 +38,35 @@ def join_response(client):
     members = [(text(), data.read(read(">i")[0])) for _ in range(read(">i")[0])]
     assert not data.read()
     return error, generation, protocol, leader, member, members
+
+
+def sync(member, generation, assignments=(), group=b"analytics"):
+    header = struct.pack(">hhih", 14, 2, 43, -1)
+    body = string(group) + struct.pack(">i", generation) + string(member)
+    body += struct.pack(">i", len(assignments))
+    for target, assignment in assignments:
+        body += string(target) + frame(assignment)
+    return frame(header + body)
+
+
+def expect_sync(client, assignment=b"", error=0):
+    expect_bytes(client, frame(struct.pack(">iih", 43, 0, error) + frame(assignment)))
+
+
+def expect_waiting(client):
+    client.settimeout(0.05)
+    with pytest.raises(TimeoutError):
+        client.recv(1)
+    client.settimeout(3)
+
+
+def join_pair(first, second, timeout=30000, session=10000):
+    first.sendall(join(timeout=timeout, session=session))
+    leader = join_response(first)[4]
+    second.sendall(join(timeout=timeout, session=session))
+    expect_waiting(second)
+    first.sendall(join(leader, timeout=timeout, session=session))
+    assert join_response(first)[:2] == (0, 2)
+    result = join_response(second)
+    assert result[:2] == (0, 2)
+    return leader, result[4]

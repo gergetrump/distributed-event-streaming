@@ -31,7 +31,7 @@ class TcpServer {
     using Bytes = std::vector<std::uint8_t>;
     using Handler = std::function<Bytes(Bytes, network::PendingReply &)>;
 
-    TcpServer(ServerConfig config, Handler handler);
+    TcpServer(ServerConfig config, Handler handler, std::function<void()> maintenance = {});
     std::uint16_t port() const;
     void run();
 
@@ -47,15 +47,18 @@ class TcpServer {
     };
 
     asio::awaitable<Bytes> process(Bytes request, Wait &wait);
+    void scheduleMaintenance();
     void shutdown();
 
     ServerConfig config_;
     Handler handler_;
+    std::function<void()> maintenance_;
     asio::io_context network_{1};
     asio::ip::tcp::acceptor acceptor_;
     std::list<Socket> clients_;
     std::set<asio::steady_timer *> waiting_;
     asio::channel<void()> worker_slots_;
+    asio::steady_timer maintenance_timer_{network_};
     asio::steady_timer shutdown_deadline_{network_};
     asio::thread_pool worker_{1};
 };

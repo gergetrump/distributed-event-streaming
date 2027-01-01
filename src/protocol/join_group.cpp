@@ -183,6 +183,7 @@ void handleJoinGroup(BinaryReader &reader, BinaryWriter &writer, BrokerMetadata 
             existing->protocols == member.protocols) {
             existing->sessionTimeoutMs = member.sessionTimeoutMs;
             existing->rebalanceTimeoutMs = member.rebalanceTimeoutMs;
+            existing->renewSession();
             return writeJoin(writer, group, member.id);
         }
     }

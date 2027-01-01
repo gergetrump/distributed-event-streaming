@@ -48,6 +48,7 @@ add_library(protocol STATIC
     src/protocol/create_topics.cpp
     src/protocol/fetch.cpp
     src/protocol/find_coordinator.cpp
+    src/protocol/heartbeat.cpp
     src/protocol/init_producer_id.cpp
     src/protocol/list_offsets.cpp
     src/protocol/metadata.cpp
@@ -109,6 +110,6 @@ if(BUILD_TESTING)
     set_tests_properties(broker_integration PROPERTIES
         LABELS integration
         ENVIRONMENT "BROKER_EXECUTABLE=$<TARGET_FILE:broker>"
-        TIMEOUT 20
+        TIMEOUT 40
     )
 endif()

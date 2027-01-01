@@ -8,6 +8,11 @@
 
 namespace coordinator {
 
+void Member::renewSession() {
+    sessionDeadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(sessionTimeoutMs);
+}
+
 std::string ConsumerGroup::selectProtocol(const Member &candidate) const {
     // Each member votes for its first choice supported by the entire group.
     std::map<std::string, std::size_t> votes;
@@ -60,7 +65,20 @@ void ConsumerGroup::beginRebalance(std::int32_t timeout) {
 }
 
 void ConsumerGroup::checkDeadline() {
-    if (std::chrono::steady_clock::now() < deadline) {
+    const auto now = std::chrono::steady_clock::now();
+    // A member waiting for a JoinGroup or SyncGroup reply is still participating.
+    const auto expired = std::erase_if(members, [now](const Member &member) {
+        return !member.joined && !member.synced && now >= member.sessionDeadline;
+    });
+    if (expired) {
+        beginRebalance(0);
+        if (std::ranges::all_of(members,
+                                [](const Member &member) { return member.joined != nullptr; })) {
+            completeRebalance();
+            return;
+        }
+    }
+    if (now < deadline) {
         return;
     }
     if (lifecycle.state() == GroupState::CompletingRebalance) {
@@ -88,6 +106,7 @@ void ConsumerGroup::completeRebalance() {
     protocol = selectProtocol(members.front());
     generation = generation == INT32_MAX ? 1 : generation + 1;
     for (auto &member : members) {
+        member.renewSession();
         auto notify = std::exchange(member.joined, {});
         notify();
     }
@@ -103,6 +122,7 @@ void ConsumerGroup::completeSync() {
 void ConsumerGroup::notifySyncWaiters() {
     for (auto &member : members) {
         if (auto notify = std::exchange(member.synced, {})) {
+            member.renewSession();
             notify(member);
         }
     }
