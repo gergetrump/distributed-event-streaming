@@ -5,6 +5,7 @@
 #include "heartbeat.hpp"
 #include "init_producer_id.hpp"
 #include "join_group.hpp"
+#include "leave_group.hpp"
 #include "list_offsets.hpp"
 #include "offset_commit.hpp"
 #include "offset_fetch.hpp"
@@ -154,6 +155,12 @@ std::vector<std::uint8_t> handleRequest(std::span<const std::uint8_t> payload,
             throw std::invalid_argument("Unsupported Heartbeat version");
         }
         handleHeartbeat(reader, writer, broker);
+        break;
+    case leaveGroupKey:
+        if (request.apiVersion != leaveGroupVersion) {
+            throw std::invalid_argument("Unsupported LeaveGroup version");
+        }
+        handleLeaveGroup(reader, writer, broker);
         break;
     case syncGroupKey:
         if (request.apiVersion != syncGroupVersion) {

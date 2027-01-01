@@ -45,9 +45,11 @@ void waitForLeader(coordinator::ConsumerGroup &group, Member &member, BinaryWrit
     auto reply = std::make_shared<network::DeferredReply>();
     reply->deadline = group.deadline;
     reply->expire = [&group] { group.beginRebalance(0); };
-    member.synced = [reply, &group, header = std::move(writer)](const Member &recipient) mutable {
-        if (group.lifecycle.state() == GroupState::Stable) {
-            writeSync(header, 0, recipient.assignment);
+    member.synced = [reply, &group, header = std::move(writer)](const Member *recipient) mutable {
+        if (!recipient) {
+            writeSync(header, unknownMemberId);
+        } else if (group.lifecycle.state() == GroupState::Stable) {
+            writeSync(header, 0, recipient->assignment);
         } else {
             writeSync(header, rebalanceInProgress);
         }

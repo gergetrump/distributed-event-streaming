@@ -147,9 +147,14 @@ session only for the current generation. The worker checks deadlines
 even when no requests arrive. If a member expires, the remaining members
 must rejoin. Their next heartbeat returns `REBALANCE_IN_PROGRESS`.
 
+[LeaveGroup v2](../tests/integration/test_leave_group.py) removes one
+member immediately. Remaining members rebalance without waiting for
+session expiry. When the last member leaves, the broker frees the group
+slot and keeps its committed offsets.
+
 Membership and assignments live in memory. The broker allows 100 groups
 with up to 100 members each. Session timeouts must be 6 seconds to 30
-minutes. The broker omits these three APIs from `ApiVersions` while
+minutes. The broker omits these four APIs from `ApiVersions` while
 subscriptions are in development. Clients still need manual assignment.
 
 ## Broker options

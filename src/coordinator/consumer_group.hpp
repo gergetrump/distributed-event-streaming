@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace coordinator {
@@ -17,13 +18,16 @@ struct Protocol {
 };
 
 struct Member {
+    // A null recipient means the member left while waiting for a reply.
+    using Reply = std::function<void(const Member *)>;
+
     std::string id;
     std::int32_t sessionTimeoutMs;
     std::int32_t rebalanceTimeoutMs;
     std::vector<Protocol> protocols;
-    std::function<void()> joined;
+    Reply joined;
     std::vector<std::uint8_t> assignment{};
-    std::function<void(const Member &)> synced{};
+    Reply synced{};
     std::chrono::steady_clock::time_point sessionDeadline{};
 
     void renewSession();
@@ -38,11 +42,13 @@ struct ConsumerGroup {
 
     [[nodiscard]] std::string selectProtocol(const Member &candidate) const;
     void checkDeadline();
+    [[nodiscard]] bool leave(std::string_view id);
     void beginRebalance(std::int32_t timeout);
     void completeRebalance();
     void completeSync();
 
   private:
+    void rebalanceAfterRemoval();
     void notifySyncWaiters();
 };
 

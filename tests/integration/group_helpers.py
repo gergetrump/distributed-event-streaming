@@ -70,3 +70,12 @@ def join_pair(first, second, timeout=30000, session=10000):
     result = join_response(second)
     assert result[:2] == (0, 2)
     return leader, result[4]
+
+
+def heartbeat(member, generation, group=b"analytics"):
+    header = struct.pack(">hhih", 12, 2, 44, -1)
+    return frame(header + string(group) + struct.pack(">i", generation) + string(member))
+
+
+def expect_heartbeat(client, error=0):
+    expect_bytes(client, frame(struct.pack(">iih", 44, 0, error)))

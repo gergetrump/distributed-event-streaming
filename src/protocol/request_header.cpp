@@ -23,6 +23,7 @@ std::int16_t firstFlexibleVersion(std::int16_t apiKey) {
     case 18: // ApiVersions
         return 3;
     case 12: // Heartbeat
+    case 13: // LeaveGroup
     case 14: // SyncGroup
         return 4;
     case 19: // CreateTopics

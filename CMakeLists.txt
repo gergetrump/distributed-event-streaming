@@ -50,6 +50,7 @@ add_library(protocol STATIC
     src/protocol/find_coordinator.cpp
     src/protocol/heartbeat.cpp
     src/protocol/init_producer_id.cpp
+    src/protocol/leave_group.cpp
     src/protocol/list_offsets.cpp
     src/protocol/metadata.cpp
     src/protocol/offset_commit.cpp

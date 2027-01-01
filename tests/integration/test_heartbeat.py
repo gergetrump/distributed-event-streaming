@@ -1,17 +1,8 @@
-import struct
 import time
 
-from group_helpers import expect_sync, expect_waiting, join, join_pair, join_response, string, sync
-from helpers import broker, expect_bytes, frame
-
-
-def heartbeat(member, generation, group=b"analytics"):
-    header = struct.pack(">hhih", 12, 2, 44, -1)
-    return frame(header + string(group) + struct.pack(">i", generation) + string(member))
-
-
-def expect_heartbeat(client, error=0):
-    expect_bytes(client, frame(struct.pack(">iih", 44, 0, error)))
+from group_helpers import (expect_heartbeat, expect_sync, expect_waiting, heartbeat, join,
+                           join_pair, join_response, sync)
+from helpers import broker, frame
 
 
 def test_heartbeat_before_and_after_sync_and_during_rebalance():

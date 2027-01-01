@@ -71,12 +71,7 @@ void ConsumerGroup::checkDeadline() {
         return !member.joined && !member.synced && now >= member.sessionDeadline;
     });
     if (expired) {
-        beginRebalance(0);
-        if (std::ranges::all_of(members,
-                                [](const Member &member) { return member.joined != nullptr; })) {
-            completeRebalance();
-            return;
-        }
+        rebalanceAfterRemoval();
     }
     if (now < deadline) {
         return;
@@ -84,6 +79,31 @@ void ConsumerGroup::checkDeadline() {
     if (lifecycle.state() == GroupState::CompletingRebalance) {
         beginRebalance(0);
     } else if (lifecycle.state() == GroupState::PreparingRebalance) {
+        completeRebalance();
+    }
+}
+
+bool ConsumerGroup::leave(std::string_view id) {
+    checkDeadline();
+    const auto member = std::ranges::find(members, id, &Member::id);
+    if (member == members.end()) {
+        return false;
+    }
+    if (member->joined) {
+        member->joined(nullptr);
+    }
+    if (member->synced) {
+        member->synced(nullptr);
+    }
+    members.erase(member);
+    rebalanceAfterRemoval();
+    return true;
+}
+
+void ConsumerGroup::rebalanceAfterRemoval() {
+    beginRebalance(0);
+    if (std::ranges::all_of(members,
+                            [](const Member &member) { return member.joined != nullptr; })) {
         completeRebalance();
     }
 }
@@ -108,7 +128,7 @@ void ConsumerGroup::completeRebalance() {
     for (auto &member : members) {
         member.renewSession();
         auto notify = std::exchange(member.joined, {});
-        notify();
+        notify(&member);
     }
 }
 
@@ -123,7 +143,7 @@ void ConsumerGroup::notifySyncWaiters() {
     for (auto &member : members) {
         if (auto notify = std::exchange(member.synced, {})) {
             member.renewSession();
-            notify(member);
+            notify(&member);
         }
     }
 }

@@ -68,7 +68,11 @@ bool fitsGroup(const ConsumerGroup &group, const Member &candidate, std::size_t 
     return size <= limit;
 }
 
-void writeJoin(BinaryWriter &writer, const ConsumerGroup &group, std::string_view id) {
+void writeJoin(BinaryWriter &writer, const ConsumerGroup &group, const Member *recipient) {
+    if (!recipient) {
+        return writeError(writer, unknownMemberId);
+    }
+    const auto &id = recipient->id;
     const auto &leader = group.members.front().id;
     writer.writeInt32(0);
     writer.writeInt16(0);
@@ -184,7 +188,7 @@ void handleJoinGroup(BinaryReader &reader, BinaryWriter &writer, BrokerMetadata 
             existing->sessionTimeoutMs = member.sessionTimeoutMs;
             existing->rebalanceTimeoutMs = member.rebalanceTimeoutMs;
             existing->renewSession();
-            return writeJoin(writer, group, member.id);
+            return writeJoin(writer, group, &member);
         }
     }
     if (newMember && group.members.size() >= maxMembers) {
@@ -207,8 +211,9 @@ void handleJoinGroup(BinaryReader &reader, BinaryWriter &writer, BrokerMetadata 
         auto reply = std::make_shared<network::DeferredReply>();
         reply->deadline = group.deadline;
         reply->expire = [&group] { group.completeRebalance(); };
-        member.joined = [reply, &group, id = member.id, header = std::move(writer)]() mutable {
-            writeJoin(header, group, id);
+        member.joined = [reply, &group,
+                         header = std::move(writer)](const Member *recipient) mutable {
+            writeJoin(header, group, recipient);
             reply->bytes = std::move(header).takeBytes();
             if (reply->wake) {
                 reply->wake();
@@ -216,7 +221,9 @@ void handleJoinGroup(BinaryReader &reader, BinaryWriter &writer, BrokerMetadata 
         };
         *pending = std::move(reply);
     } else {
-        member.joined = [&writer, &group, id = member.id] { writeJoin(writer, group, id); };
+        member.joined = [&writer, &group](const Member *recipient) {
+            writeJoin(writer, group, recipient);
+        };
     }
     if (existing == group.members.end()) {
         group.members.push_back(std::move(member));
