@@ -2,6 +2,7 @@
 #include "partition_request.hpp"
 #include "request_limits.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 #include <system_error>
 
@@ -13,6 +14,7 @@ constexpr std::int16_t coordinatorNotAvailable = 15;
 constexpr std::int16_t illegalGeneration = 22;
 constexpr std::int16_t invalidGroupId = 24;
 constexpr std::int16_t unknownMemberId = 25;
+constexpr std::int16_t rebalanceInProgress = 27;
 constexpr std::int16_t invalidRequest = 42;
 constexpr std::int16_t storageError = 56;
 
@@ -25,6 +27,37 @@ struct CommitPartition {
         : index(reader.readInt32()), offset(reader.readInt64()),
           metadata(reader.readNullableString().value_or("")) {}
 };
+
+std::int16_t validateCommit(BrokerMetadata &broker, std::string_view name, std::string_view id,
+                            std::int32_t generation) {
+    if (!validGroupId(name)) {
+        return invalidGroupId;
+    }
+    const auto found = broker.groups.find(name);
+    if (found != broker.groups.end()) {
+        found->second.checkDeadline();
+    }
+    if (found == broker.groups.end() || found->second.members.empty()) {
+        if (generation != -1) {
+            return illegalGeneration;
+        }
+        return id.empty() ? 0 : unknownMemberId;
+    }
+
+    auto &group = found->second;
+    auto member = std::ranges::find(group.members, id, &coordinator::Member::id);
+    if (member == group.members.end()) {
+        return unknownMemberId;
+    }
+    if (generation != group.generation) {
+        return illegalGeneration;
+    }
+    if (group.lifecycle.state() == coordinator::GroupState::CompletingRebalance) {
+        return rebalanceInProgress;
+    }
+    member->renewSession();
+    return 0;
+}
 
 std::int16_t commit(BrokerMetadata &broker, std::string_view group, std::string_view topic,
                     const CommitPartition &partition) {
@@ -60,14 +93,7 @@ void handleOffsetCommit(BinaryReader &reader, BinaryWriter &writer, BrokerMetada
         throw std::length_error("OffsetCommit response exceeds the frame limit");
     }
 
-    std::int16_t groupError = 0;
-    if (!validGroupId(*group)) {
-        groupError = invalidGroupId;
-    } else if (generation != -1) {
-        groupError = illegalGeneration;
-    } else if (!member->empty()) {
-        groupError = unknownMemberId;
-    }
+    const auto groupError = validateCommit(broker, *group, *member, generation);
 
     writer.writeInt32(0); // throttle time
     writer.writeInt32(topics.size());

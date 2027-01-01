@@ -152,10 +152,17 @@ member immediately. Remaining members rebalance without waiting for
 session expiry. When the last member leaves, the broker frees the group
 slot and keeps its committed offsets.
 
+[OffsetCommit v5](../tests/integration/test_offset_commit.py) checks the
+member ID and generation before writing. Current members can still commit
+while the group collects rejoins. Once the generation changes, the broker
+rejects commits until the leader submits assignments. Manual commits
+require an empty group.
+
 Membership and assignments live in memory. The broker allows 100 groups
 with up to 100 members each. Session timeouts must be 6 seconds to 30
-minutes. The broker omits these four APIs from `ApiVersions` while
-subscriptions are in development. Clients still need manual assignment.
+minutes. The broker still advertises `OffsetCommit` for manual assignment.
+It omits `JoinGroup`, `SyncGroup`, `Heartbeat` and `LeaveGroup` from
+`ApiVersions` until automatic subscriptions are ready.
 
 ## Broker options
 

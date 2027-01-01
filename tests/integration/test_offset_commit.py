@@ -2,6 +2,7 @@ import struct
 
 import pytest
 
+from group_helpers import expect_sync, expect_waiting, join, join_response, sync
 from helpers import (
     broker, expect_bytes, fetch_request, fetch_response, frame, produce_request,
     produce_response,
@@ -215,3 +216,61 @@ def test_group_id_limit_in_bytes_across_group_apis():
         expect_bytes(client, commit_response([(b"prices", [(0, 24)])]))
         client.sendall(offset_fetch_request(too_long, None))
         expect_bytes(client, frame(struct.pack(">iiih", 43, 0, 0, 24)))
+
+
+def commit_price(client, member, generation, offset, error=0):
+    client.sendall(commit_request([(b"prices", [(0, offset, None)])],
+                                  member=member, generation=generation))
+    expect_bytes(client, commit_response([(b"prices", [(0, error)])]))
+
+
+def expect_position(client, offset):
+    client.sendall(offset_fetch_request(b"analytics", [(b"prices", [0])]))
+    expect_bytes(client, offset_fetch_response([(b"prices", [(0, offset)])]))
+
+
+def test_only_current_group_members_can_update_a_managed_position(tmp_path):
+    options = ("--data-dir", tmp_path, "--topic", "prices")
+    with broker(*options, kill_on_exit=True) as connect, connect() as client:
+        client.sendall(join())
+        member = join_response(client)[4]
+        client.sendall(sync(member, 1, [(member, b"prices")]))
+        expect_sync(client, b"prices")
+        commit_price(client, member, 1, 42)
+        commit_price(client, member, 0, 10, error=22)
+        commit_price(client, b"unknown", 1, 11, error=25)
+        commit_price(client, b"", -1, 12, error=25)
+        expect_position(client, 42)
+
+    with broker(*options) as connect, connect() as client:
+        commit_price(client, member, 1, 13, error=22)
+        expect_position(client, 42)
+        commit_price(client, b"", -1, 43)
+        expect_position(client, 43)
+
+
+def test_rebalance_allows_a_final_commit_until_the_generation_changes():
+    with broker("--topic", "prices") as connect, connect() as first, connect() as second:
+        first.sendall(join())
+        leader = join_response(first)[4]
+        first.sendall(sync(leader, 1, [(leader, b"prices")]))
+        expect_sync(first, b"prices")
+
+        second.sendall(join())
+        expect_waiting(second)
+        commit_price(first, leader, 1, 42)
+        first.sendall(join(leader))
+        assert join_response(first)[:2] == (0, 2)
+        follower = join_response(second)[4]
+
+        commit_price(first, leader, 1, 10, error=22)
+        commit_price(second, follower, 2, 11, error=27)
+        expect_position(first, 42)
+
+        first.sendall(sync(leader, 2, [(follower, b"prices")]))
+        expect_sync(first)
+        second.sendall(sync(follower, 2))
+        expect_sync(second, b"prices")
+        commit_price(second, follower, 2, 43)
+        commit_price(first, leader, 1, 12, error=22)
+        expect_position(second, 43)
