@@ -52,10 +52,12 @@ Stop the broker with Ctrl+C. Restart it with
 `./build/broker --data-dir ./data` and repeat the consumer command.
 The same prices should appear at the same offsets.
 
-## V1 scope
+## Current scope
 
-- One broker on loopback, one partition per topic, manual consumer assignment.
-- Uncompressed batches. No replication, transactions or automatic rebalancing.
+- One broker on loopback and one partition per topic.
+- Manual assignment or classic Kafka consumer groups with automatic rebalancing.
+  Each topic has one partition, so only one subscriber per group gets it.
+- Uncompressed batches. No replication or transactions.
 - Acknowledged writes and committed offsets survive a broker process crash.
   A power loss can still erase them.
 
@@ -68,7 +70,7 @@ The same prices should appear at the same offsets.
 
 ## Roadmap
 
-- **V1** — Single-node broker (current)
+- **V1** — Single-node broker (tagged `v1.0.0`)
 - **V1.1** — Consumer group coordination (in progress)
 - **V2** — Partitioning across brokers, replication and failover
 - **V2.5** — Benchmark against Kafka using recorded market data

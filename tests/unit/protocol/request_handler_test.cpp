@@ -27,10 +27,11 @@ TEST(ResponseHeader, AddsTagsOnlyForFlexibleApisOtherThanApiVersions) {
 TEST(ApiVersions, AdvertisesOnlyImplementedVersionsInClassicResponses) {
     protocol::BrokerMetadata broker{};
     Bytes request{0, 18, 0, 0, 0x12, 0x34, 0x56, 0x78, 0xff, 0xff};
-    Bytes expected{0x12, 0x34, 0x56, 0x78, 0, 0,  0, 0, 0, 10, 0, 0,  0, 7, 0, 7, 0, 1,
-                   0,    4,    0,    4,    0, 2,  0, 2, 0, 2,  0, 3,  0, 7, 0, 7, 0, 8,
-                   0,    5,    0,    5,    0, 9,  0, 4, 0, 4,  0, 10, 0, 2, 0, 2, 0, 18,
-                   0,    0,    0,    4,    0, 19, 0, 4, 0, 4,  0, 22, 0, 1, 0, 1};
+    Bytes expected{0x12, 0x34, 0x56, 0x78, 0, 0, 0, 0,  0,  14, 0, 0, 0, 7,  0,  7,  0, 1, 0,
+                   4,    0,    4,    0,    2, 0, 2, 0,  2,  0,  3, 0, 7, 0,  7,  0,  8, 0, 5,
+                   0,    5,    0,    9,    0, 4, 0, 4,  0,  10, 0, 2, 0, 2,  0,  11, 0, 3, 0,
+                   3,    0,    12,   0,    2, 0, 2, 0,  13, 0,  1, 0, 2, 0,  14, 0,  2, 0, 2,
+                   0,    18,   0,    0,    0, 4, 0, 19, 0,  4,  0, 4, 0, 22, 0,  1,  0, 1};
     EXPECT_EQ(protocol::handleRequest(request, broker), expected);
 
     expected.insert(expected.end(), 4, 0);
@@ -44,11 +45,12 @@ TEST(ApiVersions, SkipsUnknownTagsAndEncodesFlexibleResponses) {
     protocol::BrokerMetadata broker{};
     Bytes request{0,    18, 0,   3,   0xff, 0xff, 0xff, 0xff, 0,   0, 1, 2, 1,
                   0xaa, 4,  'a', '-', 'b',  4,    '1',  '.',  '0', 1, 5, 1, 0xbb};
-    const Bytes expected{0xff, 0xff, 0xff, 0xff, 0, 0, 11, 0, 0, 0, 7, 0, 7, 0,  0, 1, 0,
-                         4,    0,    4,    0,    0, 2, 0,  2, 0, 2, 0, 0, 3, 0,  7, 0, 7,
-                         0,    0,    8,    0,    5, 0, 5,  0, 0, 9, 0, 4, 0, 4,  0, 0, 10,
-                         0,    2,    0,    2,    0, 0, 18, 0, 0, 0, 4, 0, 0, 19, 0, 4, 0,
-                         4,    0,    0,    22,   0, 1, 0,  1, 0, 0, 0, 0, 0, 0};
+    const Bytes expected{0xff, 0xff, 0xff, 0xff, 0,  0, 15, 0,  0, 0,  7, 0, 7,  0, 0,  1, 0,  4, 0,
+                         4,    0,    0,    2,    0,  2, 0,  2,  0, 0,  3, 0, 7,  0, 7,  0, 0,  8, 0,
+                         5,    0,    5,    0,    0,  9, 0,  4,  0, 4,  0, 0, 10, 0, 2,  0, 2,  0, 0,
+                         11,   0,    3,    0,    3,  0, 0,  12, 0, 2,  0, 2, 0,  0, 13, 0, 1,  0, 2,
+                         0,    0,    14,   0,    2,  0, 2,  0,  0, 18, 0, 0, 0,  4, 0,  0, 19, 0, 4,
+                         0,    4,    0,    0,    22, 0, 1,  0,  1, 0,  0, 0, 0,  0, 0};
     EXPECT_EQ(protocol::handleRequest(request, broker), expected);
     request[3] = 4;
     EXPECT_EQ(protocol::handleRequest(request, broker), expected);

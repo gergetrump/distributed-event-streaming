@@ -35,6 +35,10 @@ constexpr ApiVersionRange supportedApis[]{
     {offsetCommitKey, offsetCommitVersion, offsetCommitVersion},
     {offsetFetchKey, offsetFetchVersion, offsetFetchVersion},
     {findCoordinatorKey, findCoordinatorVersion, findCoordinatorVersion},
+    {joinGroupKey, joinGroupVersion, joinGroupVersion},
+    {heartbeatKey, heartbeatVersion, heartbeatVersion},
+    {leaveGroupKey, leaveGroupMinVersion, leaveGroupMaxVersion},
+    {syncGroupKey, syncGroupVersion, syncGroupVersion},
     apiVersions,
     {createTopicsKey, createTopicsVersion, createTopicsVersion},
     {initProducerIdKey, initProducerIdVersion, initProducerIdVersion}};
@@ -157,7 +161,8 @@ std::vector<std::uint8_t> handleRequest(std::span<const std::uint8_t> payload,
         handleHeartbeat(reader, writer, broker);
         break;
     case leaveGroupKey:
-        if (request.apiVersion != leaveGroupVersion) {
+        if (request.apiVersion < leaveGroupMinVersion ||
+            request.apiVersion > leaveGroupMaxVersion) {
             throw std::invalid_argument("Unsupported LeaveGroup version");
         }
         handleLeaveGroup(reader, writer, broker);

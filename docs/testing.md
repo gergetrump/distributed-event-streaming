@@ -1,4 +1,4 @@
-# Testing the V1 broker
+# Testing the broker
 
 ## Functional testing
 
@@ -7,6 +7,7 @@ storage. [pytest](../tests/integration/) starts a local broker and exercises
 the supported Kafka APIs with `librdkafka` clients and raw TCP requests.
 
 - Create and discover topics, publish batches and replay records in offset order.
+- [Rebalance two live subscribers](../tests/integration/test_consumer_resume.py) when one leaves.
 - Commit consumer positions and resume from the next record, even within a batch.
 - Check producer sequence numbers and recognize retries across broker restarts.
 - Roll segments, rebuild sparse indexes and expire old segments without renumbering offsets.

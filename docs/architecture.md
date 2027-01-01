@@ -1,4 +1,4 @@
-# V1 architecture
+# Broker architecture
 
 ## Why one worker?
 
@@ -116,18 +116,20 @@ must fit the frame limit. Request subsets if necessary.
 | Topics | `CreateTopics` v4, one partition and one replica |
 | Publishing | `Produce` v7, `InitProducerId` v1 |
 | Reading | `Fetch` v4 (immediate), `ListOffsets` v2 (earliest and latest) |
+| Classic groups | `JoinGroup` v3, `SyncGroup` v2, `Heartbeat` v2, `LeaveGroup` v1–2 |
 | Consumer positions | `FindCoordinator` v2, `OffsetCommit` v5, `OffsetFetch` v4 |
 
 Use uncompressed, non-transactional batches. For idempotent publishing
 with `librdkafka`, set `enable.idempotence=true` and
 `max.in.flight.requests.per.connection=1`.
 
-Assign partition 0 manually. To resume, reuse the group ID (1–255 bytes)
-and omit the starting offset. Set `auto.offset.reset=earliest` to read from
+Use `subscribe()` with the classic group protocol or assign partition 0
+manually. To resume, reuse the group ID (1–255 bytes) and omit the
+starting offset. Set `auto.offset.reset=earliest` to read from
 the first available record when there is no valid commit. Commit metadata
-must be empty or null. Automatic rebalancing is unsupported.
+must be empty or null.
 
-### Consumer groups in development
+### Consumer groups
 
 Direct [JoinGroup v3 tests](../tests/integration/test_join_group.py) cover
 member registration, leader selection and protocol negotiation. A new
@@ -147,7 +149,7 @@ session only for the current generation. The worker checks deadlines
 even when no requests arrive. If a member expires, the remaining members
 must rejoin. Their next heartbeat returns `REBALANCE_IN_PROGRESS`.
 
-[LeaveGroup v2](../tests/integration/test_leave_group.py) removes one
+[LeaveGroup v1–2](../tests/integration/test_leave_group.py) removes one
 member immediately. Remaining members rebalance without waiting for
 session expiry. When the last member leaves, the broker frees the group
 slot and keeps its committed offsets.
@@ -160,9 +162,13 @@ require an empty group.
 
 Membership and assignments live in memory. The broker allows 100 groups
 with up to 100 members each. Session timeouts must be 6 seconds to 30
-minutes. The broker still advertises `OffsetCommit` for manual assignment.
-It omits `JoinGroup`, `SyncGroup`, `Heartbeat` and `LeaveGroup` from
-`ApiVersions` until automatic subscriptions are ready.
+minutes. Restarting the broker clears membership and assignments.
+Committed offsets survive.
+
+The [subscription tests](../tests/integration/test_consumer_resume.py)
+use `librdkafka` with two single-partition topics and the round-robin
+assignor. When one consumer leaves, the other resumes its topic at the
+committed offset. With one topic, only one member gets a partition.
 
 ## Broker options
 
