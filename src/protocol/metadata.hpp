@@ -2,6 +2,7 @@
 
 #include "binary_reader.hpp"
 #include "binary_writer.hpp"
+#include "coordinator/consumer_group.hpp"
 #include "storage/offset_store.hpp"
 #include "storage/partition_log.hpp"
 #include "storage/producer_id_allocator.hpp"
@@ -30,6 +31,7 @@ struct BrokerMetadata {
     storage::LogConfig logConfig{};
     std::optional<storage::OffsetStore> offsets;
     std::optional<storage::ProducerIdAllocator> producerIds;
+    std::map<std::string, coordinator::ConsumerGroup, std::less<>> groups;
 
     [[nodiscard]] std::filesystem::path topicDirectory(std::string_view name) const;
     void openTopics(std::span<const std::string_view> requested);

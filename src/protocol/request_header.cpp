@@ -13,8 +13,9 @@ std::int16_t firstFlexibleVersion(std::int16_t apiKey) {
         return 9;
     case 1: // Fetch
         return 12;
-    case 2: // ListOffsets
-    case 9: // OffsetFetch
+    case 2:  // ListOffsets
+    case 9:  // OffsetFetch
+    case 11: // JoinGroup
         return 6;
     case 8: // OffsetCommit
         return 8;

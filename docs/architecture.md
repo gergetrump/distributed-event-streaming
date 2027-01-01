@@ -127,6 +127,20 @@ and omit the starting offset. Set `auto.offset.reset=earliest` to read from
 the first available record when there is no valid commit. Commit metadata
 must be empty or null. Automatic rebalancing is unsupported.
 
+### Consumer groups in development
+
+Direct [JoinGroup v3 tests](../tests/integration/test_join_group.py) cover
+member registration, leader selection and protocol negotiation. A new
+member waits for existing members to rejoin without holding a worker slot.
+The broker excludes members that miss the rebalance deadline. Only the
+leader receives the member list.
+
+Membership lives in memory. The broker allows 100 groups with up to 100
+members each and budgets one frame per group for protocol data and reply
+fields. Session timeouts must be 6 seconds to 30 minutes. Heartbeat-based
+expiry and partition assignment are pending, so `JoinGroup` stays out of
+`ApiVersions`. Clients still need manual assignment.
+
 ## Broker options
 
 | Option | Default | Meaning |

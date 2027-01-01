@@ -43,6 +43,8 @@ target_compile_features(storage PUBLIC cxx_std_23)
 target_compile_options(storage PRIVATE -Wall -Wextra -Wpedantic)
 
 add_library(protocol STATIC
+    src/coordinator/consumer_group.cpp
+    src/protocol/join_group.cpp
     src/protocol/create_topics.cpp
     src/protocol/fetch.cpp
     src/protocol/find_coordinator.cpp

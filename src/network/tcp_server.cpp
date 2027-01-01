@@ -5,6 +5,7 @@
 #include <asio/as_tuple.hpp>
 #include <asio/cancel_after.hpp>
 #include <asio/co_spawn.hpp>
+#include <asio/post.hpp>
 #include <asio/read.hpp>
 #include <asio/redirect_error.hpp>
 #include <asio/signal_set.hpp>
@@ -17,6 +18,7 @@
 #include <exception>
 #include <iostream>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 using asio::ip::tcp;
@@ -117,8 +119,23 @@ asio::awaitable<TcpServer::Bytes> TcpServer::readRequest(Socket &socket) {
     co_return body;
 }
 
-asio::awaitable<TcpServer::Bytes> TcpServer::process(Bytes request) {
-    co_return handler_(std::move(request));
+asio::awaitable<TcpServer::Bytes> TcpServer::process(Bytes request, Wait &wait) {
+    if (wait.pending) {
+        if (wait.pending->bytes.empty()) {
+            wait.pending->expire();
+        }
+        co_return std::move(wait.pending->bytes);
+    }
+
+    auto reply = handler_(std::move(request), wait.pending);
+    if (wait.pending) {
+        wait.timer = std::make_shared<asio::steady_timer>(network_, wait.pending->deadline);
+        wait.pending->wake = [this, timer = wait.timer] {
+            asio::post(network_,
+                       [timer] { timer->expires_at(asio::steady_timer::time_point::min()); });
+        };
+    }
+    co_return reply;
 }
 
 asio::awaitable<void> TcpServer::serve(Socket &socket) {
@@ -128,14 +145,29 @@ asio::awaitable<void> TcpServer::serve(Socket &socket) {
             co_return;
         }
 
-        // A slot covers the trip to the worker and back. A slow write holds no slot.
-        co_await worker_slots_.async_send();
-        auto result = co_await asio::co_spawn(worker_, process(std::move(request)),
-                                              asio::as_tuple(asio::use_awaitable));
-        worker_slots_.try_receive([](auto...) {});
-        const auto &[failure, reply] = result;
-        if (failure) {
-            std::rethrow_exception(failure);
+        Wait wait;
+        Bytes reply;
+        for (;;) {
+            co_await worker_slots_.async_send();
+            auto result = co_await asio::co_spawn(worker_, process(std::move(request), wait),
+                                                  asio::as_tuple(asio::use_awaitable));
+            worker_slots_.try_receive([](auto...) {});
+            if (std::get<0>(result)) {
+                std::rethrow_exception(std::get<0>(result));
+            }
+            reply = std::move(std::get<1>(result));
+            if (!wait.timer) {
+                break;
+            }
+
+            // Release the slot before waiting so another member can finish the join.
+            if (acceptor_.is_open()) {
+                waiting_.insert(wait.timer.get());
+                asio::error_code error;
+                co_await wait.timer->async_wait(asio::redirect_error(asio::use_awaitable, error));
+                waiting_.erase(wait.timer.get());
+            }
+            wait.timer.reset();
         }
         if (reply.empty()) {
             continue;
@@ -146,13 +178,16 @@ asio::awaitable<void> TcpServer::serve(Socket &socket) {
         }
         const auto header = htonl(static_cast<std::uint32_t>(reply.size()));
         const std::array buffers{asio::buffer(&header, config_.raw_echo ? 0 : sizeof(header)),
-                                 asio::buffer(reply)};
+                                 asio::buffer(std::as_const(reply))};
         co_await asio::async_write(socket, buffers, asio::cancel_after(config_.timeout));
     }
 }
 
 void TcpServer::shutdown() {
     acceptor_.close();
+    for (auto *timer : waiting_) {
+        timer->cancel();
+    }
     if (clients_.empty()) {
         return;
     }

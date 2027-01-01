@@ -69,6 +69,7 @@ The same prices should appear at the same offsets.
 ## Roadmap
 
 - **V1** — Single-node broker (current)
-- **V1.1** — Benchmark against Kafka using recorded market data
+- **V1.1** — Consumer group coordination (in progress)
 - **V2** — Partitioning across brokers, replication and failover
+- **V2.5** — Benchmark against Kafka using recorded market data
 - **V3** — Order book reconstruction, gap detection and historical replay

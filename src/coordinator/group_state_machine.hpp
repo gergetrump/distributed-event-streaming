@@ -14,7 +14,8 @@ class GroupStateMachine {
         }
         state_ = next;
         return true;
-    ^   ^1
+    }
+
   private:
     bool canTransition(GroupState next) const noexcept {
         using enum GroupState;

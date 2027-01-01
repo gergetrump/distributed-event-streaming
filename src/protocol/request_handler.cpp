@@ -3,6 +3,7 @@
 #include "fetch.hpp"
 #include "find_coordinator.hpp"
 #include "init_producer_id.hpp"
+#include "join_group.hpp"
 #include "list_offsets.hpp"
 #include "offset_commit.hpp"
 #include "offset_fetch.hpp"
@@ -108,7 +109,7 @@ void encodeResponseHeader(BinaryWriter &writer, const RequestHeader &request) {
 }
 
 std::vector<std::uint8_t> handleRequest(std::span<const std::uint8_t> payload,
-                                        BrokerMetadata &broker) {
+                                        BrokerMetadata &broker, network::PendingReply *pending) {
     BinaryReader reader(payload);
     const auto request = decodeRequestHeader(reader);
     BinaryWriter writer;
@@ -145,6 +146,12 @@ std::vector<std::uint8_t> handleRequest(std::span<const std::uint8_t> payload,
             throw std::invalid_argument("Unsupported OffsetFetch version");
         }
         handleOffsetFetch(reader, writer, broker);
+        break;
+    case joinGroupKey:
+        if (request.apiVersion != joinGroupVersion) {
+            throw std::invalid_argument("Unsupported JoinGroup version");
+        }
+        handleJoinGroup(reader, writer, broker, pending);
         break;
     case findCoordinatorKey:
         if (request.apiVersion != findCoordinatorVersion) {

@@ -111,11 +111,12 @@ int main(int argc, char **argv) {
             broker.openTopics(topics);
             broker.offsets.emplace(broker.dataDir, broker.logConfig);
         }
-        TcpServer::Handler handler = [&broker](const TcpServer::Bytes &request) {
-            return protocol::handleRequest(request, broker);
+        TcpServer::Handler handler = [&broker](const TcpServer::Bytes &request,
+                                               network::PendingReply &pending) {
+            return protocol::handleRequest(request, broker, &pending);
         };
         if (framed_echo || config.raw_echo) {
-            handler = [](TcpServer::Bytes request) { return request; };
+            handler = [](TcpServer::Bytes request, network::PendingReply &) { return request; };
         }
         TcpServer server(config, std::move(handler));
         broker.port = server.port();
